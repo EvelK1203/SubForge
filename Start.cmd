@@ -36,7 +36,21 @@ if exist "%CUDA_LIB%\cublas64_12.dll" goto engine
 "%PY%" -c "import tkinter,faster_whisper,ctranslate2,imageio_ffmpeg;print(imageio_ffmpeg.get_ffmpeg_exe())" || goto fail
 echo ready>"%ENV%\ready.txt"
 :run
-"%PY%" -u subtitles.py %*
+if /i "%~1"=="--prepare" goto prepare
+set "HF_HUB_OFFLINE=1"
+set "HF_HUB_DISABLE_TELEMETRY=1"
+"%PY%" -u local.py %*
+goto end
+:prepare
+set "OLLAMA_HOST=127.0.0.1:11434"
+where ollama >nul 2>&1
+if errorlevel 1 goto needollama
+ollama pull qwen3:14b || goto fail
+"%PY%" -c "from faster_whisper.utils import download_model;print(download_model('large-v3'))" || goto fail
+echo Local models ready. Open Start.cmd to translate.
+goto end
+:needollama
+echo Install Ollama from https://ollama.com/download/windows and reopen Prepare Models.cmd.
 goto end
 :fail
 echo Setup or launch failed. See the message above and README.txt.
