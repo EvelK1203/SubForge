@@ -1,6 +1,6 @@
-EvelK Local Subtitles 1.3 | Windows x64
+EvelK Local Subtitles 1.4 | Windows x64
 
-UPGRADE FROM 1.2
+UPGRADE FROM 1.2 OR 1.3
 Extract this ZIP into a new folder. Keep existing 1.0 and 1.1 runtime folders.
 Start Ollama, then run Start.cmd. Existing Large-v3 and Qwen3 14B downloads
 are reused. For optional Japanese Kotoba-Whisper v2.0, run Prepare Kotoba.cmd
@@ -21,9 +21,53 @@ Store files locally if you do not want network-share or cloud folder traffic.
 TRANSLATION
 Open Start.cmd. Select one or more MP4s or Japanese UTF-8 SRTs, or drop
 them on the launcher. Do not mix a movie with a transcript of the same name.
-Enter preview minutes from the start, e.g. 0.5, 2.5 or 15. Use 0 for full.
-Range 1 second to 1440 minutes, rounded to seconds. Previews produce SRTs
-only. A cue crossing the end of an SRT preview is trimmed at that time.
+Enter start and duration in decimal minutes, mm:ss or hh:mm:ss. Start 0
+and duration 0 means full length. A duration of 0 means through the end.
+Use 11:00 and 2:00 to test 11:00 through 13:00. Times round to seconds.
+Output keeps the original movie clock, including for Japanese SRT input.
+Preview jobs never auto-embed. Select Full movie to clear both fields.
+Regular jobs remember settings including ranges and spelling hints in
+%LOCALAPPDATA%\EvelK\subtitles14.json. Reset on the Quality tab.
+Check the selected range and names before switching movies.
+
+BREAKFAST TEST
+Choose your MP4, click Compare detection at 11:00 – 13:00, then Run locally.
+This preset uses Large-v3, sensitivity 70, a 20-second minimum gap and the
+selected track. It compares Silero plus recovery against bypass alone.
+No Ollama, translation or embedding is needed. This comparison does not
+change saved preferences. Click Open local reports on the next launch.
+Look in the newest Compare folder for Movie-1-comparison.txt. The two
+Japanese tracks are grouped by 5-second start intervals. A + marks a cue
+added by the recovery scan. Compare 11:38 onwards and the quiet lead-in.
+A blank interval in both tracks is omitted. Check logs for failed passes.
+Under Speech you can also compare Large-v3 against Kotoba with the same
+options. Prepare both models first. Comparison always runs fresh.
+
+SPEECH TAB (MP4 ONLY)
+50 reproduces standard detection, 70 reproduces sensitive (default).
+Higher values favor quiet speech at the cost of more false positives.
+Bypass skips Silero, sending the entire range in up to about 25-second
+chunks to Whisper. Whisper can still suppress silence. Turn off Rescan
+to isolate the bypass. Additional gaps may appear at window boundaries.
+Rescan (default on) checks gaps at least 20 seconds long after initial
+recognition, including opening and closing gaps. It retries shorter chunks
+without Silero or Whisper's usual silence threshold. Stronger confidence,
+duration, repetition and language checks screen new candidates. Expect
+longer runs. Review added cues against the audio. A confident mistake is
+still possible and a genuine short reply may fail these checks.
+Japanese transcript only skips Ollama. Regular runs reuse existing tracks.
+To regenerate diagnostics, use comparison mode or move old outputs aside.
+
+DIAGNOSTICS
+Speech-*.jsonl records speech regions, excluded intervals, recognition
+windows, candidates and scores, filter decisions and recovered timestamps.
+No Whisper output means the engine returned no cue for that window.
+Internal reasons are not exposed. Recovery-only Japanese SRTs are written
+if lines were accepted. These are already merged into the Japanese track
+before translation filters. Comparison files stay in the Compare folder.
+Other diagnostics are under %LOCALAPPDATA%\EvelK\SubtitleReports.
+They include filenames and dialogue. No audio is copied into reports.
+
 A preview with no detected dialogue may not produce a file.
 For MP4 choose the audio track by position (1 = first). Large-v3 is default.
 Compare models using the same MP4 preview. SRT input bypasses both speech
@@ -48,7 +92,7 @@ and errors. ETA is per translation pass. Loading reports every 20 seconds.
 Reports and progress files can contain paths and dialogue.
 
 OUTPUT AND RESUME
-.v13 filenames separate new results from old files. Tags identify preview
+.v14 filenames separate new results from old files. Tags identify preview
 seconds, model, track and settings. New movie transcripts are saved before
 the extra translation filters. The English file may have fewer cues.
 Existing transcripts and English outputs are reused. Reselect the same

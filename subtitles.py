@@ -35,9 +35,10 @@ def save(path, content):
     finally:
         temp.unlink(missing_ok=True)
 
-def decode(exe, video, track, sample):
+def decode(exe, video, track, sample, start=0):
     import numpy as np
     args = [exe,'-nostdin','-v','error','-i',str(video),'-map',f'0:a:{track}']
+    if start:args[4:4]=['-ss',str(start)]
     if sample:
         args.extend(['-t',str(sample)])
     p = subprocess.run(args+['-ac','1','-ar','16000','-f','s16le','pipe:1'],capture_output=True)
