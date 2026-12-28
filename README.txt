@@ -1,9 +1,12 @@
-EvelK Local Subtitles 1.8.6 | Windows x64
+EvelK Local Subtitles 1.8.7 | Windows x64
 
 Extract all files into a fresh folder and run Start.cmd. Keep the existing
 runtime, model downloads and cache. No new Python packages are required.
-Finish any interrupted Ultimate job in the old version before switching.
-Speech cache keys are unchanged. Ultimate translation jobs use a new key.
+1.8.7 fixes movie selection after the Hardcode tab is created. The movie
+selector and button labels now use separate variables. This patch keeps
+1.8.6 speech cache, settings, name lists and translation checkpoint keys.
+For an existing 1.8.6 installation close the app and replace only local.py
+in the same folder. No setup or cache reset is needed.
 
 CHANGES IN 1.8.6
 Select your MP4 or SRT first. The Advanced tab has a selector for every

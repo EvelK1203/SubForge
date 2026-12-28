@@ -807,7 +807,7 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
 def main():
     import tkinter as tk
     from tkinter import ttk,filedialog,messagebox
-    root=tk.Tk();root.title('EvelK  /  Local Subtitles 1.8.6')
+    root=tk.Tk();root.title('EvelK  /  Local Subtitles 1.8.7')
     prefs=Path(os.environ['LOCALAPPDATA'])/'EvelK'/'subtitles16.json'
     prefs.parent.mkdir(parents=True,exist_ok=True)
     root.configure(bg='#12293b')
@@ -916,7 +916,7 @@ def main():
     export=option(quality,'Save flagged text for optional review',True)
     advanced=ttk.Frame(tabs,padding=12);tabs.add(advanced,text='Advanced')
     ttk.Label(advanced,text='Confirmed names for this input').pack(anchor='w')
-    title=ttk.Combobox(advanced,state='readonly',width=42);title.pack(fill='x',pady=4)
+    movie_picker=ttk.Combobox(advanced,state='readonly',width=42);movie_picker.pack(fill='x',pady=4)
     names=field(advanced,'Japanese=English pairs separated by ;','')
     active=[None]
     def save_name_entry():
@@ -926,22 +926,22 @@ def main():
     def switch_title(*_):
         try:
             save_name_entry()
-            chosen=paths[title.current()] if title.current()>=0 else None
+            chosen=paths[movie_picker.current()] if movie_picker.current()>=0 else None
             text=movie_names.load(chosen) if chosen else ''
             active[0]=chosen;names.set(text)
         except (OSError,ValueError) as err:
-            if active[0] in paths:title.current(paths.index(active[0]))
-            else:active[0]=None;names.set('');title.set('')
+            if active[0] in paths:movie_picker.current(paths.index(active[0]))
+            else:active[0]=None;names.set('');movie_picker.set('')
             messagebox.showerror('Movie names',str(err))
     def load_titles():
         active[0]=None;names.set('')
-        title.configure(values=[f'{i+1}. {p.name}' for i,p in enumerate(paths)])
-        if paths:title.current(0)
+        movie_picker.configure(values=[f'{i+1}. {p.name}' for i,p in enumerate(paths)])
+        if paths:movie_picker.current(0)
         switch_title()
     def save_titles():
         save_name_entry()
         return {'__per_input__':{movie_names.key(p):glossary(movie_names.load(p)) for p in paths}}
-    title.bind('<<ComboboxSelected>>',switch_title)
+    movie_picker.bind('<<ComboboxSelected>>',switch_title)
     load_titles()
     ttk.Label(advanced,text='Select each input to edit its own list. Clear the field to forget it.\nChanges save on title switch or Run locally.').pack(anchor='w')
     ttk.Separator(advanced).pack(fill='x',pady=10)
@@ -1089,8 +1089,8 @@ def main():
         manual_open.append(openfolder.get())
         manual_burn.extend([Path(mp),en,style,begin,length]);root.destroy()
     actions=ttk.Frame(tools);actions.pack(fill='x')
-    for title,preview in [('Preview existing subtitles',True),('Burn full movie',False)]:
-        ttk.Button(actions,text=title,command=lambda preview=preview:burn_existing(preview)).pack(side='left',expand=True,fill='x',pady=3)
+    for button_label,preview in [('Preview existing subtitles',True),('Burn full movie',False)]:
+        ttk.Button(actions,text=button_label,command=lambda preview=preview:burn_existing(preview)).pack(side='left',expand=True,fill='x',pady=3)
     def existing():
         def pick(title,ext):
             return filedialog.askopenfilename(title=title,filetypes=[(ext,'*.'+ext)])
@@ -1209,7 +1209,7 @@ def main():
                     dest=mux(*manual,log=log,mkv=manual_format[0])
                     if manual_open[0]:os.startfile(str(dest.parent))
                 else:
-                    log(f'Local Subtitles 1.8.6 | Start {config[1]["start"]}s | Duration {config[0] or "to end"} | {config[1]}')
+                    log(f'Local Subtitles 1.8.7 | Start {config[1]["start"]}s | Duration {config[0] or "to end"} | {config[1]}')
                     if not config[1].get('compare'):
                         remaining=list(paths)
                         lc.queue(remaining,config,log)
