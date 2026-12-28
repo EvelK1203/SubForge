@@ -4,7 +4,7 @@ Local Japanese-to-English movie subtitles for Windows x64, by EvelK.
 
 **SubForge 1.8.9** adds a preflight report before queue processing. Check the inputs, models, likely cache reuse and output destinations before starting an unattended batch. Existing EvelK settings, checkpoints and caches remain in place.
 
-[Download 1.8.9](https://github.com/EvelK1203/SubForge/archive/refs/heads/release/1.8.9.zip) · [Browse every version](CHANGELOG.md)
+[Download 1.8.9](https://github.com/EvelK1203/SubForge/archive/5b041054b7f9810aec226e84d331add00d8df819.zip) · [Browse every version](CHANGELOG.md)
 
 ## Documentation for 1.8.9
 
@@ -28,7 +28,7 @@ The [historical notes](README.txt), [test plan](TESTS.txt) and [1.6.2 guide](Eve
 
 ## History
 
-Browse the [28 releases](CHANGELOG.md). The Git history was reconstructed from archived packages using their creation timestamps. Each release commit preserves the application code and bundled dictionary. GitHub copies exclude Kodi sample videos and trim third-party contact metadata. The [manifest](releases.json) lists commit IDs and SHA-256 checksums for the original ZIPs. GitHub-generated source downloads use different ZIP packaging.
+Browse the [29 releases](CHANGELOG.md). Releases through 1.8.8 were reconstructed from the archived packages. SubForge 1.8.9 is the first release developed in this repository. Each release commit preserves the application code and bundled dictionary. GitHub copies exclude Kodi sample videos and trim third-party contact metadata. The [manifest](releases.json) lists commit IDs and SHA-256 checksums for the original ZIPs. GitHub-generated source downloads use different ZIP packaging.
 
 Compare versions with `git diff 3358d49dfe c4bb74e480 -- local.py`. To inspect an older version separately, use `git worktree add --detach ../SubForge-1.7 534881766c`.
 

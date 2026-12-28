@@ -1,11 +1,12 @@
 # SubForge release history
 
-These 28 versions of EvelK Local Subtitles are preserved in release order. Dates come from the original archives in Toronto time. GitHub shows the later import date on each commit.
+SubForge 1.8.9 follows the 28 archived EvelK Local Subtitles releases. Dates use Toronto time. Historical GitHub commits have later import dates.
 
 **Browse** opens the exact files in that version. **Download** gets a GitHub-generated ZIP. Extract the whole directory before running Start.cmd. The code and dictionary files match the original builds. The GitHub copies omit Kodi sample videos from 1.5.2 onward. From 1.7.3 onward Janome package metadata is trimmed to version, name and licensing fields, and its RECORD checksum is updated. The [manifest](releases.json) records the checksums of the original packages, which differ from GitHub's repackaged downloads.
 
 | Version | Archived | Changes | Files | Compare |
 |---|---|---|---|---|
+| [v1.8.9](https://github.com/EvelK1203/SubForge/tree/5b041054b7f9810aec226e84d331add00d8df819) | 2026-12-28 | Batch preflight, output and reuse estimates, and SubForge window branding. | [Download](https://github.com/EvelK1203/SubForge/archive/5b041054b7f9810aec226e84d331add00d8df819.zip) | [Diff](https://github.com/EvelK1203/SubForge/compare/c4bb74e480a4978fcf6bbd7c67c424fd61163c35...5b041054b7f9810aec226e84d331add00d8df819) |
 | [v1.8.8](https://github.com/EvelK1203/SubForge/tree/c4bb74e480a4978fcf6bbd7c67c424fd61163c35) | 2026-12-27 | Live batch dashboard, finish estimates and cached quiet-speech analysis. | [Download](https://github.com/EvelK1203/SubForge/archive/c4bb74e480a4978fcf6bbd7c67c424fd61163c35.zip) | [Diff](https://github.com/EvelK1203/SubForge/compare/3358d49dfef592454e2c730589f255c4f7aeff7b...c4bb74e480a4978fcf6bbd7c67c424fd61163c35) |
 | [v1.8.7](https://github.com/EvelK1203/SubForge/tree/3358d49dfef592454e2c730589f255c4f7aeff7b) | 2026-12-27 | Fixed the movie selection callback in the Windows interface. | [Download](https://github.com/EvelK1203/SubForge/archive/3358d49dfef592454e2c730589f255c4f7aeff7b.zip) | [Diff](https://github.com/EvelK1203/SubForge/compare/e8b212b49545a9abe965187c7c08f29cf14b386d...3358d49dfef592454e2c730589f255c4f7aeff7b) |
 | [v1.8.6](https://github.com/EvelK1203/SubForge/tree/e8b212b49545a9abe965187c7c08f29cf14b386d) | 2026-12-27 | Optional per-movie spellings and configurable quiet-gap scanning. | [Download](https://github.com/EvelK1203/SubForge/archive/e8b212b49545a9abe965187c7c08f29cf14b386d.zip) | [Diff](https://github.com/EvelK1203/SubForge/compare/41308cb1e37b8358133add663d0720a387601386...e8b212b49545a9abe965187c7c08f29cf14b386d) |

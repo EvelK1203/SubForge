@@ -278,5 +278,15 @@
     "commit": "c4bb74e480a4978fcf6bbd7c67c424fd61163c35",
     "archive_files": 102,
     "github_files": 99
+  },
+  {
+    "tag": "v1.8.9",
+    "date": "2026-12-28T11:12:13-05:00",
+    "summary": "Batch preflight, output and reuse estimates, and SubForge window branding.",
+    "archive": "SubForge-1.8.9.zip",
+    "sha256": "19bcdb5e9dd86e42343775ed5e26cd9d96fe43acdf13d398b40b11f24b47eec2",
+    "commit": "5b041054b7f9810aec226e84d331add00d8df819",
+    "archive_files": 109,
+    "github_files": 109
   }
 ]
