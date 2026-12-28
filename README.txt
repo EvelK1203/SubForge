@@ -1,4 +1,36 @@
-EvelK Local Subtitles 1.7 | Windows x64
+EvelK Local Subtitles 1.7.1 | Windows x64
+
+MAXIMUM ACCURACY UPDATE
+Extract the whole ZIP to a fresh folder. Run Start.cmd. Existing v1.7
+Large-v3, Kotoba and Qwen installations are reused. The processing
+profile selection is remembered. Select Maximum Accuracy for this update.
+The new Maximum profile uses a separate job signature. Old results will
+remain on disk. Expect a numbered filename where the base name is taken.
+Standard, Enhanced, embedding and hardcoding retain their prior workflows.
+
+For comparison, run External SRT with the 75 to 93 minute preset, leave
+the Kotoba limit unchecked and leave Rescan long gaps enabled. Look in
+Open local reports for the matching Local text file and Speech JSONL.
+Reset to Full movie before processing an entire film.
+
+The Maximum profile decodes padded audio windows and takes the first and
+last timed words when available. It uses segment timing as a fallback.
+The quiet speech pass scans gaps with capped, level-dependent gain.
+Stock phrases, corrupt text and extreme confidence failures are screened
+before matching. Overlapping readings that agree after punctuation and
+kana normalization can rescue borderline candidates. For unconfirmed
+single-model recovery lines, Kotoba checks a differently positioned clip.
+A repeated reading is evidence, not proof. Weak or unverified additions
+may be omitted. Strong primary speech can survive a disagreement with
+a review flag. Additional passes can increase processing time.
+
+Maximum speech decisions reports final agreements, offset confirmations,
+word timing and remaining window-edge cues. Rejection counters count
+candidate events and may include repeated attempts at the same words.
+Click Open local reports for the full details. Speech logs can contain
+the Japanese dialogue. The translation prompt also checks for common
+homophones and Japanese sound-symbolic expressions. Check the results
+before encoding permanent captions.
 
 PROCESSING PROFILES
 Extract to a new folder. Run Start.cmd and choose Processing profile

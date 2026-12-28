@@ -1,0 +1,184 @@
+"""Maximum Accuracy. Keep the two recognizers sequential and use the movie clock."""
+import re,unicodedata
+from collections import Counter
+from bisect import bisect_left
+import profiles as pf
+import quality as qc
+
+
+def key(text):
+    text=unicodedata.normalize('NFKC',text)
+    return ''.join(chr(ord(x)-96) if 'ァ'<=x<='ヶ' else x.casefold() for x in text if x.isalnum())
+
+def excluded(r):
+    from detection import reject
+    text=key(r['text'])
+    why=reject(r)
+    if why=='short or nonverbal' and r.get('engine')=='primary' and text in ('はい','うん','え','いいえ'):why=''
+    if why and why not in ('low confidence','implausible duration'):return why
+    if text in ('お疲れ様でした','お疲れさまでした','ありがとうございました','ごちそうさまでした') and r['end']-r['start']>=6:return 'extended sign-off'
+    if qc.stock(r['text']) or re.search('ご視聴|ご清聴|おやすみなさい|ちゃんねる登録|字幕作成',text):return 'stock'
+    if re.search(r'(.)\1{8,}|(.{2,10})\2{4,}',text):return 'loop'
+    if r['no_speech_prob']>.75 or r['avg_logprob']<-1.15 or r['compression_ratio']>2.6:return 'very weak'
+    if not .15<=r['end']-r['start']<=max(10,len(text)*.85):return 'duration'
+    return ''
+
+def scan(audio,lo,model,engine,spans,record,counts,pad=1400,quiet=False):
+    import numpy as np
+    hi=lo+len(audio)//16
+    for x,y in spans:
+        a,b=max(lo,x-pad),min(hi,y+pad)
+        clip=audio[(a-lo)*16:(b-lo)*16]
+        if len(clip)<1600:continue
+        peak=float(np.max(np.abs(clip)))
+        if peak<.002:
+            counts['near silence']+=1
+            continue
+        # Estimate the level over active frames. Limit gain and avoid clipping.
+        gain=1.
+        if quiet:
+            frames=clip[:len(clip)//320*320].reshape(-1,320)
+            rms=np.sqrt(np.mean(frames**2,axis=1))
+            level=float(np.percentile(rms,85))
+            gain=min(5.,max(1.,.065/max(level,.001)),max(1.,.97/peak))
+            if gain>1.01:clip=clip*gain
+        record(engine+' window',a,b,dict(gain=round(gain,2),core=[x,y]))
+        segments,_=model.transcribe(clip,language='ja',task='transcribe',temperature=0.,
+            beam_size=5,condition_on_previous_text=False,word_timestamps=True,
+            no_speech_threshold=None if quiet else .55,log_prob_threshold=-1.,vad_filter=False)
+        for seg in segments:
+            words=[w for w in getattr(seg,'words',None) or [] if w.word.strip() and w.end>w.start]
+            start,end=(words[0].start,words[-1].end) if words else (seg.start,seg.end)
+            u=max(a,a+round(1000*start));v=min(b,a+round(1000*end))
+            if v<=u:continue
+            if not x<=(u+v)/2<y:
+                record(engine+' outside core',u,v,seg.text);continue
+            row=dict(start=u/1000,end=v/1000,text=seg.text.strip(),engine=engine,
+                window=a,edge=u-a<=120 or b-v<=120,aligned=bool(words),
+                avg_logprob=seg.avg_logprob,compression_ratio=seg.compression_ratio,
+                no_speech_prob=seg.no_speech_prob)
+            record(engine+' raw',u,v,row)
+            why=excluded(row)
+            if why:
+                counts['excluded '+why]+=1
+                record(engine+' rejected '+why,u,v,row['text'])
+            else:yield row
+
+def near(a,b):
+    return min(a['end'],b['end'])-max(a['start'],b['start'])>=.12
+
+def rank(r):
+    return (not r.get('edge'),r.get('aligned',False),r['avg_logprob']-.4*r['no_speech_prob'])
+
+def combine(left,right,confirm,record,counts):
+    from detection import reject
+    left=sorted(left,key=lambda r:r['start'])
+    right=sorted(right,key=lambda r:r['start'])
+    starts=[r['start'] for r in right]
+    consumed=set()
+    proposals=[]
+    def decision(r,why,priority,extra=True,**kwargs):
+        counts[why]+=1
+        record(why,*pf.interval(r),r['text'])
+        proposals.append((priority,dict(r,extra=extra,evidence=why,**kwargs)))
+    def single(r,primary=False,conflict=False):
+        if primary and not pf.suspect(r) and not conflict:
+            decision(r,'primary retained',5,False);return
+        check=confirm(r)
+        if check:
+            best=max((check,r),key=rank)
+            decision(best,'offset confirmed',3,conflict=conflict,kotoba=True)
+        elif primary and not qc.weak(r) and (not r.get('edge') or r.get('aligned')):
+            decision(r,'primary for review',2,False,conflict=True)
+        else:
+            counts['unconfirmed']+=1
+            record('unconfirmed',*pf.interval(r),r['text'])
+    for r in left:
+        primary=r.get('engine')=='primary'
+        candidates=[j for j in range(bisect_left(starts,r['start']-24),bisect_left(starts,r['end']))
+                    if j not in consumed and near(r,right[j])]
+        same=[j for j in candidates if key(right[j]['text'])==key(r['text'])]
+        if same:
+            j=max(same,key=lambda n:rank(right[n]))
+            other=right[j];consumed.add(j)
+            best=max((r,other),key=rank)
+            if (not reject(r) or not reject(other)) and not (r.get('edge') and other.get('edge')):
+                decision(best,'cross-model agreement',6,not primary,kotoba=best is other)
+                continue
+            single(best,primary);continue
+        if candidates:
+            counts['disagreements']+=1
+            record('disagreement',*pf.interval(r),dict(primary=r['text'],kotoba=[right[n]['text'] for n in candidates]))
+            # A second decode must support an alternative before it can win.
+            if primary and not pf.suspect(r):
+                decision(r,'primary retained',5,False,conflict=True)
+            else:single(r,primary,True)
+        else:single(r,primary)
+    for j,r in enumerate(right):
+        if j not in consumed:single(r)
+    result=[];times=[]
+    for _,r in sorted(proposals,key=lambda pair:(pair[0],rank(pair[1])),reverse=True):
+        a,b=pf.interval(r)
+        i=bisect_left(times,a)
+        adjacent=result[max(0,i-1):i+1]
+        if any(pf.interval(p)[0]<b and pf.interval(p)[1]>a for p in adjacent):
+            record('overlap suppressed',a,b,r['text']);counts['overlaps']+=1;continue
+        if r['extra'] and any(key(p['text'])==key(r['text']) and abs(p['start']-r['start'])<3 for p in adjacent):
+            counts['duplicates']+=1;continue
+        times.insert(i,a);result.insert(i,r)
+    return result
+
+def recognize(audio,offset,load,settings,record,log):
+    from detection import windows,chunks,silent
+    hi=offset+len(audio)//16
+    counts=Counter()
+    main=load('large-v3')
+    groups=list(chunks(offset,hi,21000)) if settings['bypass'] else windows(audio,min(100,settings['level']+8),offset,record)
+    # Split even a long VAD group so that padding stays within 30 s.
+    cores=[pair for a,b in groups for pair in chunks(a,b,21000)]
+    first=list(scan(audio,offset,main,'primary',cores,record,counts))
+    first.sort(key=lambda r:r['start'])
+    log(f'Maximum | {len(first)} primary candidates')
+    gaps=[]
+    if settings['recover']:
+        for a,b in silent(map(pf.interval,first),offset,hi):
+            if b-a>=min(settings['gap'],5)*1000:gaps.extend(chunks(a,b,9000))
+    log(f'Quiet speech | {len(gaps)} overlapping windows')
+    extra=list(scan(audio,offset,main,'quiet',gaps,record,counts,1600,True))
+    for r in extra:r['extra']=True
+    left=sorted(first+extra,key=lambda r:r['start'])
+    del main
+    work=pf.plan(left,offset,hi,settings.get('adaptive',False),settings['recover'],settings['gap'])
+    if settings.get('adaptive'):
+        # Target uncertain and audio-window-boundary readings as well.
+        needs=[pf.interval(r) for r in first if r['edge'] or not r['aligned']]
+        work+= [(max(offset,a-900),min(hi,b+900)) for a,b in needs if not any(u<=a and b<=v for u,v in work)]
+    log(f'Kotoba | {len(work)} overlapping windows')
+    kotoba=load(pf.KOTOBA)
+    right=list(scan(audio,offset,kotoba,'Kotoba',work,record,counts,2200,True))
+    cache={}
+    def confirm(r):
+        from detection import reject
+        a,b=pf.interval(r)
+        # Shift the window without shifting the movie clock.
+        x=max(offset,a-2750);y=min(hi,b+1950)
+        if abs(x-r['window'])<450:
+            x=max(offset,a-950);y=min(hi,b+3150)
+        if abs(x-r['window'])<450 and r['engine']=='Kotoba':return None
+        if (x,y) not in cache:
+            counts['offset checks']+=1
+            cache[x,y]=list(scan(audio,offset,kotoba,'offset',[(x,y)],record,counts,0,True))
+        for check in cache[x,y]:
+            if (key(check['text'])==key(r['text']) and near(check,r) and
+                not check['edge'] and not reject(check) and (not reject(r) or not pf.suspect(check))):
+                return check
+        return None
+    result=combine(left,right,confirm,record,counts)
+    counts['final cues']=len(result)
+    counts['word timed']=sum(r.get('aligned',False) for r in result)
+    counts['near edge']=sum(r.get('edge',False) for r in result)
+    counts['final agreements']=sum(r['evidence']=='cross-model agreement' for r in result)
+    counts['final offset confirmed']=sum(r['evidence']=='offset confirmed' for r in result)
+    record('Maximum summary',offset,hi,dict(counts))
+    log('Maximum speech decisions | '+str(dict(counts)))
+    return result

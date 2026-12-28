@@ -188,18 +188,13 @@ def transcribe(missing,track,seconds,engine,settings,log):
                     # Keep only final accepted events in the provenance index.
                     record('pass '+event,a,b,detail)
                 args=(offset,settings['level'],settings['bypass'],settings['recover'],settings['gap'])
-                rows,added=analyze(audio,load(engine),*args,audit if enhanced else record,log,enhanced)
-                if enhanced:
+                if dual:
+                    from maximum import recognize
+                    rows=recognize(audio,offset,load,settings,record,log)
+                else:
+                    rows,added=analyze(audio,load(engine),*args,audit if enhanced else record,log,enhanced)
                     for r in added:r['extra']=True
-                    if dual:
-                        work=pf.plan(rows,offset,end,settings.get('adaptive',False),settings['recover'],settings['gap'])
-                        log(f'Kotoba | {len(work)} windows | {sum(b-a for a,b in work)/1000:.1f}s selected')
-                        if work:
-                            def audit2(event,a,b,detail=None):record('Kotoba '+event,a,b,detail)
-                            other,_=analyze(audio,load(pf.KOTOBA),*args,audit2,log,True,work)
-                            rows,counts=pf.reconcile(rows,other,record)
-                            record('Kotoba summary',offset,end,counts)
-                            log('Kotoba reconciliation | '+str(counts))
+                if enhanced:
                     added=[r for r in rows if r.get('extra')]
                     for r in rows:
                         a,b=pf.interval(r)

@@ -41,8 +41,9 @@ def provenance(rows,log):
                     v=json.loads(line);event=v['event'];detail=v['detail']
                     if event in ('recovery candidate','primary candidate'):
                         scores[(v['start'],v['end'])]={k:round(detail[k],3) for k in ('no_speech_prob','avg_logprob','compression_ratio')}
-                        for flag in ('kotoba','conflict'):
+                        for flag in ('kotoba','conflict','aligned','edge'):
                             if detail.get(flag):scores[(v['start'],v['end'])][flag]=True
+                        if 'evidence' in detail:scores[(v['start'],v['end'])]['evidence']=detail['evidence']
                     if event in ('primary accepted','recovered'):
                         pair=v['start'],v['end']
                         key=(*pair,' '.join(detail.split()))
