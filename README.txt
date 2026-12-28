@@ -1,13 +1,33 @@
-EvelK Local Subtitles 1.8.2 | Windows x64
+EvelK Local Subtitles 1.8.3 | Windows x64
 
 Extract all files into a fresh folder and run Start.cmd. Keep the existing
 runtime, model downloads and cache. No new Python packages are required.
 Finish any interrupted Ultimate job in the old version before switching.
 Speech cache keys are unchanged. Ultimate translation jobs use a new key.
 
-CHANGES IN 1.8.2
-The initial translation still uses scene context. Both dual review passes
-see only the target caption. New text is checked for neighboring dialogue.
+CHANGES IN 1.8.3
+Ultimate flags unusual counts, repeated phrases and weak conflicting
+speech. A flag requests a listening check. It does not prove an error.
+The initial translator can retry missing names, mistranslated terms and
+two-speaker cues. It requests separate question and reply fields and checks
+the candidate against adjacent lines. Look for Focused review in the Local
+report and focused entries in the Dual audit. Verify flagged names manually.
+
+Under Quality, Recheck suspicious audio is optional and starts off. It reads
+the selected MP4 track even on a speech cache hit. Up to 60 selected cues
+per movie get two short, differently padded Large-v3 passes. The isolated
+worker needs the existing local model and can add load time. It uses CPU
+when CUDA is unavailable. A failure leaves the original text available.
+The matching readings are hints from the same model and may both be wrong.
+Review JSON recognition entries can include audio_windows and audio_consensus.
+The source SRT and speech cache stay unchanged. Japanese-only jobs and SRT
+inputs skip this extra audio step. No additional Speech JSONL is expected
+on a cache hit. A new translation reruns the optional audio checks.
+
+The initial translation uses scene context. In Dual review Gemma sees only
+the target and spellings. Qwen sees up to two nearby Japanese lines on
+each side inside scene boundaries plus relevant vocabulary hints. New text
+is checked for neighboring dialogue.
 Gemma gets one retry for duplicate, malformed or overlong suggestions.
 Qwen must identify a material correction. A failed check keeps the draft.
 The dual audit counts regenerated suggestions and duplicate blocks.

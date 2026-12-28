@@ -1,5 +1,5 @@
 """Ultimate-only sequential local model review."""
-import re,time,collections
+import re,time,collections,targeted
 import editorial as ed,quality as qc,recovery
 PRIMARY='qwen3:14b'
 REVIEWER='gemma3:12b'
@@ -18,7 +18,7 @@ def release(api,name):
     raise RuntimeError('Model still loaded: '+name)
 
 def reasons(ja,en,info,item,risk,locks):
-    why=[]
+    why=list(info.get('checks',[]))
     if item.get('unsure') or item.get('artifact') or risk or recovery.marker.search(en):why.append('uncertain')
     if (info.get('conflict') and (info.get('edge') or info.get('avg_logprob',0)<-.5 or info.get('no_speech_prob',0)>.15)) or qc.weak(info) or info.get('evidence') in ('AI confirmation','single model for review'):why.append('speech')
     if ed.polarity(ja,en):why.append('negative')
@@ -52,6 +52,7 @@ def duplicate(done,i,old,new):
 def screen(done,i,ctx,old,new,locks):
     ja=ctx['target']
     if duplicate(done,i,old,new):return 'duplicate'
+    if ctx['possible_two_speakers'] and ed.dialogue(old) and '?' in old.split('|')[0] and '?' not in new.split('|')[0]:return 'lost question'
     if '|' in new and not (ctx['possible_two_speakers'] or '|' in old):return 'format'
     if ctx['possible_two_speakers'] and '?' in old and '?' not in new:return 'lost question'
     issue=guard(ja,old,new,locks)
@@ -81,7 +82,7 @@ def guard(ja,old,new,locks):
     return ''
 
 PROMPT="""Independently translate only target Japanese into natural English. Preserve the speaker's intent, negation, numbers and questions. Respect explicit spellings. Never add a reply or continuation. Use one line unless possible_two_speakers is true. Use two short utterances separated by | only for clearly different speakers inside target. No names as labels. Return en and confident. If the Japanese is unreliable, set confident=false. Do not reconstruct missing audio."""
-JUDGE="""Evaluate two English subtitles against the Japanese target. The original is A. Select B only if it clearly corrects a material error in A and preserves every meaningful part of target. Check speaker direction, statements versus questions, negatives, numbers, locked names and any two-speaker split. Never prefer a mere stylistic change. If unsure or if both are wrong set prefer_B=false. Reject any addition unsupported by target. Return prefer_B, a very short reason in English and category from meaning, omission, name, number, polarity, speaker, question, recovery, style, uncertain."""
+JUDGE="""Nearby lines and word senses are hints for disambiguation only. Never accept added dialogue, labels, or facts from outside target. Reject a literal reading that conflicts with the scene. Evaluate two English subtitles against the Japanese target. The original is A. Select B only if it clearly corrects a material error in A and preserves every meaningful part of target. Check speaker direction, statements versus questions, negatives, numbers, locked names and any two-speaker split. Never prefer a mere stylistic change. If unsure or if both are wrong set prefer_B=false. Reject any addition unsupported by target. Return prefer_B, a very short reason in English and category from meaning, omission, name, number, polarity, speaker, question, recovery, style, uncertain."""
 
 def run(rows,risk,meta,locks,state,api,save,log,metrics):
     start=time.monotonic()
@@ -105,7 +106,7 @@ def run(rows,risk,meta,locks,state,api,save,log,metrics):
             ctx=context(rows,i,locks)
             try:
                 if judge:
-                    v=recovery.ask(api,name,JUDGE,dict(ctx,A=d['original'],B=d['candidate']),dict(prefer_B='boolean',reason='string',category='string'))
+                    v=recovery.ask(api,name,JUDGE,dict(ctx,A=d['original'],B=d['candidate'],**targeted.scene(rows,i)),dict(prefer_B='boolean',reason='string',category='string'))
                     d['note']=v['reason'][:180]
                     d['category']=v['category'].strip().lower()[:32]
                     block=screen(done,i,ctx,d['original'],d['candidate'],locks)
@@ -158,3 +159,42 @@ def run(rows,risk,meta,locks,state,api,save,log,metrics):
         if d['decision']=='changed':
             log(f"Dual revised {k} | {d['original']} -> {d['candidate']} | {d.get('note','')}")
     log('Dual review summary | '+str(summary))
+
+def refine(rows,meta,locks,state,api,model,save,log):
+    """One source-bound pass before Gemma, with separate fields for speaker turns."""
+    history=state.setdefault('focused',{})
+    done=state['done']
+    for i,(a,b,t) in enumerate(rows,1):
+        k=str(i)
+        if k in history:continue
+        old=done[k]['en']
+        info=meta.get(a,{})
+        scene=targeted.scene(rows,i)
+        split=ed.turns(t) and not ed.dialogue(old)
+        missing=ed.missing(t,old,locks)
+        alt=info.get('audio_consensus','')
+        if not (split or missing or scene['word_senses'] or (alt and alt!=t)):continue
+        if scene['word_senses'] and not (split or missing or alt) and not re.search(r'(?i)\b(demon|ghost|ogre|devil|monster)s?\b|magic mirror',old):continue
+        payload=dict(context(rows,i,locks),**scene,draft=old,matching_audio_reading=alt)
+        prompt="""Correct only a clear error in draft for this Japanese target. Nearby lines are hints only. Never include a nearby reply. Use every required spelling verbatim, even when English might use a pronoun. Keep all numbers, negatives, questions and meaning. If two speakers occur inside this target, return the first speaker in first and the reply in reply, each <=40 characters. For one speaker put the whole caption in first and leave reply empty. Use a matching audio reading only if it resolves an obvious recognition error while retaining the full utterance. Never guess missing dialogue. Set correct=false if unsure or only style changes."""
+        event=dict(original=old,decision='kept')
+        try:
+            v=recovery.ask(api,model,prompt,payload,dict(first='string',reply='string',correct='boolean'))
+            new=v['first'].strip()
+            if v['reply'].strip():new+=' | '+v['reply'].strip()
+            event['candidate']=new[:180]
+            issue=screen(done,i,payload,old,new,locks)
+            if split and not ed.dialogue(new):issue='missing reply'
+            if split and re.search('ですか|ますか|ですよね|[?？]',t) and '?' not in new.split('|')[0]:issue='missing question'
+            if not v['correct']:issue='uncertain'
+            if v['reply'].strip() and not v['first'].strip():issue='empty first turn'
+            if issue:event['decision']=issue
+            else:
+                done[k].update(en=new,artifact=False)
+                event['decision']='changed'
+        except (ValueError,KeyError,RuntimeError,TypeError,OSError) as exc:
+            event.update(decision='error',detail=str(exc)[:120])
+        history[k]=event
+        done[k]['focused']=event
+        log(f"Focused review | {i} | {event['decision']}")
+        save()

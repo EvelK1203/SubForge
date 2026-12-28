@@ -26,8 +26,8 @@ def polish(t):
     if t[-1].isalnum() and not re.search(r'(?i)\b(and|but|if|or|because|so|when|that|then|the|a|to|of)$',t):t+='.'
     return t
 def priority(reasons):
-    if any(x in reasons for x in ('unresolved translation','possible false caption','possible missing negative','repeated sentence','check locked name')):return 'high'
-    if any(x in reasons for x in ('possible speaker change','dual review incomplete','uncertain','check recognition','fast','long','check transcript','possible phonetic Japanese','AI confirmation','single model for review')):return 'review'
+    if any(x in reasons for x in ('unusual quantity','unresolved translation','possible false caption','possible missing negative','repeated sentence','check locked name')):return 'high'
+    if any(x in reasons for x in ('unusual phrase','weak conflicting speech','focused review incomplete','possible speaker change','dual review incomplete','uncertain','check recognition','fast','long','check transcript','possible phonetic Japanese','AI confirmation','single model for review')):return 'review'
     return 'info'
 
 def required(ja,names):
