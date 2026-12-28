@@ -4,6 +4,7 @@ from collections import Counter
 from bisect import bisect_left
 import profiles as pf
 import quality as qc
+import agreement as ag
 
 
 def key(text):
@@ -17,7 +18,7 @@ def excluded(r):
     if why=='short or nonverbal' and r.get('engine')=='primary' and text in ('はい','うん','え','いいえ'):why=''
     if why and why not in ('low confidence','implausible duration'):return why
     if text in ('お疲れ様でした','お疲れさまでした','ありがとうございました','ごちそうさまでした') and r['end']-r['start']>=6:return 'extended sign-off'
-    if qc.stock(r['text']) or re.search('ご視聴|ご清聴|おやすみなさい|ちゃんねる登録|字幕作成',text):return 'stock'
+    if qc.stock(r['text']) or re.search('最後の動画でお会い|ご視聴|ご清聴|おやすみなさい|ちゃんねる登録|字幕作成',text):return 'stock'
     if re.search(r'(.)\1{8,}|(.{2,10})\2{4,}',text):return 'loop'
     if r['no_speech_prob']>.75 or r['avg_logprob']<-1.15 or r['compression_ratio']>2.6:return 'very weak'
     if not .15<=r['end']-r['start']<=max(10,len(text)*.85):return 'duration'
@@ -68,7 +69,7 @@ def near(a,b):
     return min(a['end'],b['end'])-max(a['start'],b['start'])>=.12
 
 def rank(r):
-    return (not r.get('edge'),r.get('aligned',False),r['avg_logprob']-.4*r['no_speech_prob'])
+    return (ag.confidence(r),r.get('aligned',False))
 
 def combine(left,right,confirm,record,counts):
     from detection import reject
@@ -87,7 +88,9 @@ def combine(left,right,confirm,record,counts):
         check=confirm(r)
         if check:
             best=max((check,r),key=rank)
-            decision(best,'offset confirmed',3,conflict=conflict,kotoba=True)
+            decision(best,'offset confirmed',4 if ag.similarity(check['text'],r['text'])>=.96 else 3,conflict=conflict,kotoba=True)
+        elif not primary and ag.standalone(r) and not reject(r):
+            decision(r,'single model for review',3 if r.get('aligned') else 2,conflict=conflict,kotoba=r['engine']=='Kotoba')
         elif primary and not qc.weak(r) and (not r.get('edge') or r.get('aligned')):
             decision(r,'primary for review',2,False,conflict=True)
         else:
@@ -97,15 +100,19 @@ def combine(left,right,confirm,record,counts):
         primary=r.get('engine')=='primary'
         candidates=[j for j in range(bisect_left(starts,r['start']-24),bisect_left(starts,r['end']))
                     if j not in consumed and near(r,right[j])]
-        same=[j for j in candidates if key(right[j]['text'])==key(r['text'])]
-        if same:
-            j=max(same,key=lambda n:rank(right[n]))
-            other=right[j];consumed.add(j)
-            best=max((r,other),key=rank)
-            if (not reject(r) or not reject(other)) and not (r.get('edge') and other.get('edge')):
-                decision(best,'cross-model agreement',6,not primary,kotoba=best is other)
+        pairs=[(ag.pair(r,right[j]),j) for j in candidates]
+        score,j=max(pairs,default=(0,None))
+        if score:
+            other=right[j]
+            if not reject(r) or not reject(other):
+                consumed.add(j)
+                best=max((r,other),key=rank)
+                # Prefer an aligned reading when the two scores are close.
+                if r.get('aligned') and not r['edge'] and ag.confidence(r)+.15>=ag.confidence(other):best=r
+                approx=key(r['text'])!=key(other['text'])
+                record('agreement evidence',*pf.interval(best),dict(score=round(score,3),left=r['text'],right=other['text']))
+                decision(best,'cross-model agreement',6,not primary,kotoba=best is other,approx=approx)
                 continue
-            single(best,primary);continue
         if candidates:
             counts['disagreements']+=1
             record('disagreement',*pf.interval(r),dict(primary=r['text'],kotoba=[right[n]['text'] for n in candidates]))
@@ -123,7 +130,7 @@ def combine(left,right,confirm,record,counts):
         adjacent=result[max(0,i-1):i+1]
         if any(pf.interval(p)[0]<b and pf.interval(p)[1]>a for p in adjacent):
             record('overlap suppressed',a,b,r['text']);counts['overlaps']+=1;continue
-        if r['extra'] and any(key(p['text'])==key(r['text']) and abs(p['start']-r['start'])<3 for p in adjacent):
+        if r['extra'] and any(abs(p['start']-r['start'])<3 and ag.similarity(p['text'],r['text'])>=.96 for p in adjacent):
             counts['duplicates']+=1;continue
         times.insert(i,a);result.insert(i,r)
     return result
@@ -150,6 +157,15 @@ def primary(audio,offset,load,settings,record,log):
     del main
     return left,dict(counts)
 
+def confirmation(r,checks,record):
+    from detection import reject
+    matches=[(ag.pair(r,c,True),c) for c in checks if not reject(c) or not reject(r)]
+    score,best=max(matches,key=lambda x:x[0],default=(0,None))
+    if score:
+        record('offset evidence',*pf.interval(r),dict(score=round(score,3),original=r['text'],check=best['text'],edge=best['edge']))
+        return best
+    return None
+
 def secondary(audio,offset,load,settings,record,log,left,counts):
     hi=offset+len(audio)//16
     work=pf.plan(left,offset,hi,settings.get('adaptive',False),settings['recover'],settings['gap'])
@@ -172,13 +188,11 @@ def secondary(audio,offset,load,settings,record,log,left,counts):
         if (x,y) not in cache:
             counts['offset checks']+=1
             cache[x,y]=list(scan(audio,offset,kotoba,'offset',[(x,y)],record,counts,0,True))
-        for check in cache[x,y]:
-            if (key(check['text'])==key(r['text']) and near(check,r) and
-                not check['edge'] and not reject(check) and (not reject(r) or not pf.suspect(check))):
-                return check
-        return None
+        return confirmation(r,cache[x,y],record)
     result=combine(left,right,confirm,record,counts)
     counts['final cues']=len(result)
+    counts['final single for review']=sum(r['evidence']=='single model for review' for r in result)
+    counts['final reading matches']=sum(bool(r.get('approx')) for r in result)
     counts['word timed']=sum(r.get('aligned',False) for r in result)
     counts['near edge']=sum(r.get('edge',False) for r in result)
     counts['final agreements']=sum(r['evidence']=='cross-model agreement' for r in result)

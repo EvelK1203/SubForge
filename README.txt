@@ -1,4 +1,29 @@
-EvelK Local Subtitles 1.7.2 | Windows x64
+EvelK Local Subtitles 1.7.3 | Windows x64
+
+MAXIMUM ACCURACY RECOGNITION UPDATE
+Extract the entire ZIP into a fresh folder, including vendor. Run Start.cmd.
+The package includes the Janome 0.5.0 Japanese dictionary and software for
+local pronunciation matching. It requires no additional online installation.
+Third-party license and notices are in vendor/Janome-0.5.0.dist-info.
+Keep your existing Python environment and downloaded models.
+
+Normalizing kanji, kana and repeated phrases only changes comparisons.
+The selected Japanese line is passed to Qwen in its original spelling.
+Similar readings need overlapping times and sufficient recognition evidence.
+Differences in negation, conflicting kanji, or unstable timing can prevent
+a match. The scores are heuristics, not accuracy probabilities.
+A shifted clip may confirm an edge reading if the other reading is away
+from the edge. High-confidence single-model additions are flagged for
+review. Short generic replies, likely loops and stock phrases are filtered.
+Check Maximum speech decisions in the Local report and agreement evidence
+and offset evidence in Speech JSONL. Final counts exclude overlaps.
+
+Maximum Accuracy now has a separate job signature from 1.7.2. A previous
+output will be left in place and the new file may have a numbered suffix.
+For the 18-minute test choose External SRT, 75 to 93 minutes, sensitivity 70,
+Rescan long gaps enabled and Limit Kotoba unchecked. Select Full movie
+before starting a full batch. Existing SRT-only and video packaging tools
+do not run speech recognition.
 
 MAXIMUM ACCURACY STABILITY UPDATE
 Extract the complete ZIP into a new folder. Keep the installed runtime,

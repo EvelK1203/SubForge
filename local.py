@@ -196,7 +196,7 @@ def problems(t):
 
 def translate(rows,risk,checkpoint,log,names,second,meta,recheck,auto,metrics=None,profile=pf.STANDARD):
     key=hashlib.sha256((MODEL+SYSTEM+str(names)+srt(rows)+str((second,recheck,auto))).encode()).hexdigest()
-    if profile!=pf.STANDARD:key+=profile+('-172' if profile==pf.MAXIMUM else '')
+    if profile!=pf.STANDARD:key+=profile+('-173' if profile==pf.MAXIMUM else '')
     state=dict(key=key,done={},checked=[])
     if checkpoint.exists():
         state=json.loads(checkpoint.read_text(encoding='utf8'))
@@ -347,6 +347,8 @@ def assemble(rows,done,risk,log,meta,names,adjust,limit,profile=pf.STANDARD):
         if info.get('evidence')=='offset confirmed':reasons.append('offset confirmation')
         if info.get('edge'):reasons.append('near window boundary')
         if info.get('evidence')=='Large-v3 fallback':reasons.append('Kotoba unavailable')
+        if info.get('evidence')=='single model for review':reasons.append('single model for review')
+        if info.get('approx'):reasons.append('phonetic or repeated phrase match')
         if info.get('conflict'):reasons.append('speech models disagree')
         if profile!=pf.STANDARD and pf.phonetic(t):reasons.append('possible phonetic Japanese')
         if item.get('artifact'):reasons.append('possible false caption')
@@ -429,7 +431,7 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
             opts=[seconds,track,engine,dialogue,second,names,export]
             if profile!=pf.STANDARD:
                 variant='enhanced' if profile==pf.ENHANCED else ('max-targeted' if settings.get('adaptive') and movie else 'max')
-                opts.append(variant+('-172' if profile==pf.MAXIMUM else ''))
+                opts.append(variant+('-173' if profile==pf.MAXIMUM else ''))
             prefix=qc.output_stem(p,root,{k:v for k,v in settings.items() if k not in ('open','only','save_ja','mkv','burn','profile','adaptive')},opts,keep or not movie)
             src=Path(prefix+'.ja.srt') if movie else p
             # v1.5 kept transcripts beside the source. Only reuse a matching
@@ -543,7 +545,7 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
 def main():
     import tkinter as tk
     from tkinter import ttk,filedialog,messagebox
-    root=tk.Tk();root.title('EvelK  /  Local Subtitles 1.7.2')
+    root=tk.Tk();root.title('EvelK  /  Local Subtitles 1.7.3')
     prefs=Path(os.environ['LOCALAPPDATA'])/'EvelK'/'subtitles16.json'
     prefs.parent.mkdir(parents=True,exist_ok=True)
     root.configure(bg='#12293b')
@@ -820,7 +822,7 @@ def main():
                     dest=mux(*manual,log=log,mkv=manual_format[0])
                     if manual_open[0]:os.startfile(str(dest.parent))
                 else:
-                    log(f'Local Subtitles 1.7.2 | Start {config[1]["start"]}s | Duration {config[0] or "to end"} | {config[1]}')
+                    log(f'Local Subtitles 1.7.3 | Start {config[1]["start"]}s | Duration {config[0] or "to end"} | {config[1]}')
                     folder_result=execute(paths,*config[:4],log,*config[4:])
                     if config[1]['open']:
                         for directory in ([folder_result] if folder_result else dict.fromkeys(p.parent.absolute() for p in paths)):
