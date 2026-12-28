@@ -176,7 +176,7 @@ def transcribe(missing,track,seconds,engine,settings,log):
         base=root/((src.name.split('.')[0]+'-' if settings.get('compare') else '')+datetime.datetime.now().strftime('Speech-%Y%m%d-%H%M%S-%f'))
         log(f'{movie} | diagnostics {base}.jsonl')
         try:
-            with base.with_suffix('.jsonl').open('x',encoding='utf-8') as file:
+            with base.with_suffix('.jsonl').open('x',encoding='utf-8',buffering=1) as file:
                 def record(event,a,b,detail=None):
                     file.write(json.dumps(dict(event=event,start=stamp(a),end=stamp(b),detail=detail),ensure_ascii=False,default=float)+'\n')
                 offset=settings['start']*1000
@@ -189,8 +189,8 @@ def transcribe(missing,track,seconds,engine,settings,log):
                     record('pass '+event,a,b,detail)
                 args=(offset,settings['level'],settings['bypass'],settings['recover'],settings['gap'])
                 if dual:
-                    from maximum import recognize
-                    rows=recognize(audio,offset,load,settings,record,log)
+                    from speech_worker import recognize
+                    rows=recognize(audio,offset,device,settings,record,log)
                 else:
                     rows,added=analyze(audio,load(engine),*args,audit if enhanced else record,log,enhanced)
                     for r in added:r['extra']=True

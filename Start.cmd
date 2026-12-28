@@ -40,7 +40,9 @@ if /i "%~1"=="--kotoba" goto kotoba
 if /i "%~1"=="--prepare" goto prepare
 set "HF_HUB_OFFLINE=1"
 set "HF_HUB_DISABLE_TELEMETRY=1"
-"%PY%" -u local.py %*
+"%PY%" -X faulthandler -u local.py %*
+set "APP_RC=%ERRORLEVEL%"
+if not "%APP_RC%"=="0" echo Local Subtitles exited unexpectedly. Windows exit code %APP_RC%. Check the latest Local and Speech reports.
 goto end
 :kotoba
 echo Downloading optional Japanese Kotoba model...

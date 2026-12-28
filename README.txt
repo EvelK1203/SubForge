@@ -1,4 +1,26 @@
-EvelK Local Subtitles 1.7.1 | Windows x64
+EvelK Local Subtitles 1.7.2 | Windows x64
+
+MAXIMUM ACCURACY STABILITY UPDATE
+Extract the complete ZIP into a new folder. Keep the installed runtime,
+model caches and existing files. Use Start.cmd from the new folder.
+Maximum Accuracy creates a separate job from the 1.7.1 run. For the
+SGKI-067 test, select External SRT, 75 to 93 minutes, sensitivity 70,
+Rescan long gaps enabled, and leave Limit Kotoba unchecked.
+
+Each speech model runs in its own process. Large-v3 uses word timing.
+Kotoba uses segment timing with the overlapping and offset checks.
+If a worker exits unexpectedly, its exit code and available diagnostics
+are logged. The app can retry with CPU segment timing, which may take
+longer. If Kotoba fails twice, the app can translate usable Large-v3
+results. Look for WARNING in the Local report. Check fallback captions
+carefully. No subtitles are invented when no usable speech survives.
+
+The temporary folder needs about 70 MB for the 18-minute test, or
+460 MB per two-hour movie, plus working space. Processed audio and
+intermediate recognition data are kept locally during recognition and
+removed after the job. Stopping the entire launcher can prevent cleanup.
+Previously truncated logs do not contain a complete transcript.
+
 
 MAXIMUM ACCURACY UPDATE
 Extract the whole ZIP to a fresh folder. Run Start.cmd. Existing v1.7

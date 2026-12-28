@@ -44,7 +44,7 @@ def scan(audio,lo,model,engine,spans,record,counts,pad=1400,quiet=False):
             if gain>1.01:clip=clip*gain
         record(engine+' window',a,b,dict(gain=round(gain,2),core=[x,y]))
         segments,_=model.transcribe(clip,language='ja',task='transcribe',temperature=0.,
-            beam_size=5,condition_on_previous_text=False,word_timestamps=True,
+            beam_size=5,condition_on_previous_text=False,word_timestamps=getattr(model,'use_words',True),
             no_speech_threshold=None if quiet else .55,log_prob_threshold=-1.,vad_filter=False)
         for seg in segments:
             words=[w for w in getattr(seg,'words',None) or [] if w.word.strip() and w.end>w.start]
@@ -128,7 +128,7 @@ def combine(left,right,confirm,record,counts):
         times.insert(i,a);result.insert(i,r)
     return result
 
-def recognize(audio,offset,load,settings,record,log):
+def primary(audio,offset,load,settings,record,log):
     from detection import windows,chunks,silent
     hi=offset+len(audio)//16
     counts=Counter()
@@ -148,6 +148,10 @@ def recognize(audio,offset,load,settings,record,log):
     for r in extra:r['extra']=True
     left=sorted(first+extra,key=lambda r:r['start'])
     del main
+    return left,dict(counts)
+
+def secondary(audio,offset,load,settings,record,log,left,counts):
+    hi=offset+len(audio)//16
     work=pf.plan(left,offset,hi,settings.get('adaptive',False),settings['recover'],settings['gap'])
     if settings.get('adaptive'):
         # Target uncertain and audio-window-boundary readings as well.
