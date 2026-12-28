@@ -1,4 +1,23 @@
-EvelK Local Subtitles 1.6.1 | Windows x64
+EvelK Local Subtitles 1.6.2 | Windows x64
+
+HARDCODED FILE SIZE
+Extract into a new folder and run Start.cmd. Existing models and 1.6
+preferences are reused. Embedded and external subtitle modes are unchanged.
+In Hardcode, Near original (110%) is the new default. Other options are
+Match original (100%), Reduced (80%), Enhanced (125%), Custom (10 to 500%)
+and Constant quality (the previous behaviour with High/Balanced/Smaller).
+Percentages apply to total source file size. Higher targets give the video
+more space. They cannot restore detail missing from the original.
+Choose CPU (x264) for two-pass size targeting. Auto tries NVIDIA NVENC
+variable bitrate first and falls back to CPU. NVIDIA only requires a
+compatible driver. Constant quality uses a single encode with no size goal.
+Targets are estimates. Short clips, low-motion footage, unusual audio
+and especially hardware encoding can produce different sizes. Previews
+use a proportional budget. The console shows the estimate and actual size.
+Select movies at the top to see the estimated full batch size in Hardcode.
+For existing subtitles, Burn full movie shows an estimate after selection.
+Use the original MP4 and matching English SRT or the embedded copy.
+Avoid encoding an already hardcoded copy again.
 
 RESUMING A TRANSLATION FROM 1.5 OR 1.6
 Extract into a new folder. Start Ollama and run Start.cmd. Select the
@@ -47,7 +66,7 @@ The new Movie.hardsub.mp4 is written beside the source with a number added
 if needed. Previews include the range. Original files are never replaced.
 Keep free space for a new movie. Encoding can change quality and file size.
 The text becomes permanent. Keep the original to correct errors later.
-Start with High quality and Auto, which tries NVIDIA NVENC then CPU x264.
+Start with Near original (110%) and CPU (x264) for close size control.
 The console and local report show the encoder chosen. White Arial, black
 outline and bottom margin scale with video height on 16:9 sources.
 Output is SDR H.264 4:2:0 with source frame timing. Odd sizes are padded.

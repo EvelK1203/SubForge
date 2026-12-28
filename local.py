@@ -460,7 +460,7 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
 def main():
     import tkinter as tk
     from tkinter import ttk,filedialog,messagebox
-    root=tk.Tk();root.title('EvelK  /  Local Subtitles 1.6.1')
+    root=tk.Tk();root.title('EvelK  /  Local Subtitles 1.6.2')
     prefs=Path(os.environ['LOCALAPPDATA'])/'EvelK'/'subtitles16.json'
     prefs.parent.mkdir(parents=True,exist_ok=True)
     root.configure(bg='#12293b')
@@ -470,7 +470,7 @@ def main():
     count=tk.StringVar(value=f'{len(paths)} selected')
     def choose():
         files=filedialog.askopenfilenames(filetypes=[('MP4 or Japanese SRT','*.mp4 *.srt')])
-        if files:paths[:]=map(Path,files);count.set(f'{len(paths)} selected')
+        if files:paths[:]=map(Path,files);count.set(f'{len(paths)} selected');update_sizes()
     row=ttk.Frame(f);row.pack(fill='x')
     ttk.Button(row,text='Choose movies or Japanese SRTs',command=choose).pack(side='left')
     ttk.Label(row,textvariable=count).pack(side='right')
@@ -538,13 +538,41 @@ def main():
         if choices:widget=ttk.Combobox(r,textvariable=v,values=choices,state='readonly',width=21)
         else:widget=ttk.Spinbox(r,textvariable=v,from_=limits[0],to=limits[1],width=8)
         widget.pack(side='right')
+        return r
     style_field('encoder','Video encoder',hardsub.ENCODERS)
-    style_field('quality','Video quality',tuple(hardsub.QUALITIES))
-    style_field('size','White Arial size at 1080p',limits=(32,110))
+    style_field('target','File size target',tuple(hardsub.TARGETS))
+    custom_row=style_field('percent','Custom size (%)',limits=(10,500))
+    quality_row=style_field('quality','Video quality',tuple(hardsub.QUALITIES))
+    size_row=style_field('size','White Arial size at 1080p',limits=(32,110))
     style_field('outline','Black outline at 1080p',limits=(1,10))
     style_field('margin','Distance from bottom (%)',limits=(1,40))
     def burn_style():return hardsub.options({k:v.get() for k,v in stylevars.items()})
-    ttk.Label(hard,text='Hardcoded MP4 creates a permanent copy. Original preserved.').pack(anchor='w',pady=3)
+    estimate=tk.StringVar()
+    ttk.Label(hard,textvariable=estimate).pack(anchor='w',pady=3)
+    source_bytes=0
+    def display_target(*_):
+        custom_row.pack_forget()
+        quality_row.pack_forget()
+        preset=stylevars['target'].get()
+        if preset=='Constant quality':
+            quality_row.pack(before=size_row,fill='x',pady=2)
+            estimate.set('Constant quality has no file size target.')
+            return
+        if preset=='Custom':custom_row.pack(before=size_row,fill='x',pady=2)
+        try:pct=hardsub.percent(burn_style())
+        except ValueError:
+            estimate.set('Check the size percentage and subtitle settings.')
+            return
+        if source_bytes:
+            estimate.set(f'Full movies   {hardsub.human(source_bytes)}  →  about {hardsub.human(source_bytes*pct/100)}')
+        else:estimate.set(f'Targeting {pct}% of original size. CPU uses two passes.')
+    def update_sizes():
+        nonlocal source_bytes
+        try:source_bytes=sum(p.stat().st_size for p in paths if p.suffix.lower()=='.mp4')
+        except OSError:source_bytes=0
+        display_target()
+    for var in stylevars.values():var.trace_add('write',display_target)
+    update_sizes()
     tools=ttk.LabelFrame(hard,text='Existing English subtitles  •  no translation',padding=6)
     tools.pack(fill='x')
     use_track=option(tools,'Read embedded English from the MP4 (skip SRT picker)')
@@ -589,6 +617,12 @@ def main():
             messagebox.showerror('Check hardcode settings',str(exc));return
         mp=filedialog.askopenfilename(title='Choose the MP4 to hardcode',filetypes=[('Movie','*.mp4')])
         if not mp:return
+        pct=hardsub.percent(style)
+        if pct and not preview:
+            try:original=Path(mp).stat().st_size
+            except OSError as exc:
+                messagebox.showerror('Cannot read movie',str(exc));return
+            if not messagebox.askokcancel('Hardcoded copy',f'{Path(mp).name}\n\nOriginal   {hardsub.human(original)}\nEstimated output   {hardsub.human(original*pct/100)} ({pct}%)\n\nThe original will be preserved.'):return
         en=None
         if not use_track.get():
             selected=filedialog.askopenfilename(title='Choose English SRT',initialdir=str(Path(mp).parent),filetypes=[('English SRT','*.srt')])
@@ -681,7 +715,7 @@ def main():
                     dest=mux(*manual,log=log,mkv=manual_format[0])
                     if manual_open[0]:os.startfile(str(dest.parent))
                 else:
-                    log(f'Local Subtitles 1.6.1 | Start {config[1]["start"]}s | Duration {config[0] or "to end"} | {config[1]}')
+                    log(f'Local Subtitles 1.6.2 | Start {config[1]["start"]}s | Duration {config[0] or "to end"} | {config[1]}')
                     folder_result=execute(paths,*config[:4],log,*config[4:])
                     if config[1]['open']:
                         for directory in ([folder_result] if folder_result else dict.fromkeys(p.parent.absolute() for p in paths)):
