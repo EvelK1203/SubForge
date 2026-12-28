@@ -2,6 +2,7 @@
 import os, sys, json, re, time, hashlib, traceback, textwrap, datetime, http.client
 from pathlib import Path
 import quality as qc
+import checkpoints as cp
 import profiles as pf
 import hardsub, recovery as rescue
 from subtitles import save, stamp, clean
@@ -201,11 +202,8 @@ def problems(t):
 def translate(rows,risk,checkpoint,log,names,second,meta,recheck,auto,metrics=None,profile=pf.STANDARD):
     key=hashlib.sha256((MODEL+SYSTEM+str(names)+srt(rows)+str((second,recheck,auto))).encode()).hexdigest()
     if profile!=pf.STANDARD:key+=profile+('-175' if profile==pf.MAXIMUM else '')
-    state=dict(key=key,done={},checked=[])
-    if checkpoint.exists():
-        state=json.loads(checkpoint.read_text(encoding='utf8'))
-        if state['key']!=key:raise ValueError('Input/settings changed. Move the old progress JSON aside to restart.')
-        log('Resuming saved translation.')
+    state=cp.load(checkpoint,key,len(rows),log)
+    log('Local checkpoint '+str(cp.slots(checkpoint)[0]))
     if 'glossary' not in state:
         state['glossary']=qc.infer(rows,names,api,MODEL,log) if auto else names
     names=state['glossary']
@@ -213,9 +211,7 @@ def translate(rows,risk,checkpoint,log,names,second,meta,recheck,auto,metrics=No
     state.setdefault('legacy',[k for k,v in done.items() if rescue.marker.search(v['en'])])
     for k in ('retry_ids','draft_errors','kept','rescues','errors'):state.setdefault(k,{})
     def save_progress():
-        part=checkpoint.with_suffix('.partial')
-        part.write_text(json.dumps(state,ensure_ascii=False),encoding='utf8')
-        part.replace(checkpoint)
+        cp.store(checkpoint,state,log)
     def attempt(ids,review,simple=False):
         try:
             return request(rows,ids,done,names,review,meta,simple,profile)
@@ -441,7 +437,7 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
             src=Path(prefix+'.ja.srt') if movie else p
             # v1.5 kept transcripts beside the source. Only reuse a matching
             # job's transcript when its translation checkpoint is still present.
-            resume_ja=movie and src.is_file() and Path(prefix+'.progress.json').is_file()
+            resume_ja=movie and src.is_file() and cp.exists(Path(prefix+'.progress.json'))
             if resume_ja:log('Found saved Japanese transcript for resume: '+str(src))
             if movie and not keep and not resume_ja:
                 cache=qc.reports().parent/'Working15'
@@ -516,8 +512,14 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
                 summary['review_scores']=[dict(start=stamp(a),**info) for a,info in recognition.items() if info.get('origin')=='recovery']
                 log('SUMMARY | '+json.dumps({k:v for k,v in summary.items() if k!='review_scores'},ensure_ascii=False))
                 log(f'{len(en)} cues, {len(flags)} flagged. IDs: '+', '.join(str(f['id']) for f in flags))
-                if export and flags and not review.exists():save(review,json.dumps(flags,ensure_ascii=False,indent=2))
-                save(out,srt(en));checkpoint.unlink(missing_ok=True)
+                published=cp.publish(out,srt(en),log)
+                if export and flags and not review.exists():
+                    try:cp.publish(review,json.dumps(flags,ensure_ascii=False,indent=2),log)
+                    except OSError as exc:log(f'Could not save optional review | {exc}')
+                if published is not True:
+                    job.update(status='FAILED',detail='SRT saved locally. Requested destination unavailable. '+str(published))
+                    continue
+                cp.clear(checkpoint,log)
                 log('Saved '+str(out))
                 if hasattr(log,'summaries'):log.summaries.append(summary)
             else:log('Reusing existing English SRT: '+str(out))
@@ -550,7 +552,7 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
 def main():
     import tkinter as tk
     from tkinter import ttk,filedialog,messagebox
-    root=tk.Tk();root.title('EvelK  /  Local Subtitles 1.7.5')
+    root=tk.Tk();root.title('EvelK  /  Local Subtitles 1.7.6')
     prefs=Path(os.environ['LOCALAPPDATA'])/'EvelK'/'subtitles16.json'
     prefs.parent.mkdir(parents=True,exist_ok=True)
     root.configure(bg='#12293b')
@@ -837,7 +839,7 @@ def main():
                     dest=mux(*manual,log=log,mkv=manual_format[0])
                     if manual_open[0]:os.startfile(str(dest.parent))
                 else:
-                    log(f'Local Subtitles 1.7.5 | Start {config[1]["start"]}s | Duration {config[0] or "to end"} | {config[1]}')
+                    log(f'Local Subtitles 1.7.6 | Start {config[1]["start"]}s | Duration {config[0] or "to end"} | {config[1]}')
                     folder_result=execute(paths,*config[:4],log,*config[4:])
                     if config[1]['open']:
                         for directory in ([folder_result] if folder_result else dict.fromkeys(p.parent.absolute() for p in paths)):

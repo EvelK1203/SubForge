@@ -1,4 +1,26 @@
-EvelK Local Subtitles 1.7.5 | Windows x64
+EvelK Local Subtitles 1.7.6 | Windows x64
+
+SAVE AND RESUME UPDATE
+Extract everything to a fresh folder and launch Start.cmd. Keep existing
+models, preferences, reports and any unfinished job files in place.
+For an interrupted 1.7.5 job, select the same input path and options.
+This version intentionally preserves the 1.7.5 job and translation keys.
+It checks matching legacy .progress.json and .progress.partial files and
+local saves, preferring the most completed work. Legacy files are read only.
+Look for Resuming in the report. If the temporary Japanese SRT or saved
+job manifest was removed, speech processing may need to run again.
+
+New checkpoints are saved under %LOCALAPPDATA%\EvelK\Progress15 with
+an alternate file and retries for temporary locks. They are removed on
+successful SRT publication. Existing legacy progress files are untouched.
+The requested output folder stays the same. After repeated write errors,
+look in %LOCALAPPDATA%\EvelK\RecoveredOutputs for a local copy. The job
+will report a failed destination and skip embedding or burning in that case.
+Existing SRT files are never intentionally replaced. Avoid running two
+copies of the same job simultaneously. Treat saved progress as private.
+
+RELEASE HISTORY
+1.7.5
 
 MAXIMUM ACCURACY 1.7.5
 Extract the entire ZIP to a fresh folder. Keep the vendor folder alongside
@@ -441,7 +463,7 @@ files. Reports include filenames and may contain dialogue. Keep them local
 unless you want to share them. New movie transcripts are saved before
 the extra translation filters. The English file may have fewer cues.
 Existing transcripts and English outputs are reused. Reselect the same
-input and settings after interruption to resume from .progress.json.
+input and settings after interruption to resume from the local checkpoint.
 Move matching outputs and progress files aside before replacing input with
 different content under the same name or requesting a fresh run.
 For optional manual text review share only selected .review.json entries.
