@@ -50,7 +50,8 @@ SYSTEM="""You translate Japanese dialogue into natural concise English subtitles
 SYSTEM+=" Japanese speakers may refer to themselves as Mom or Dad. Resolve roles from surrounding turns. Translate common gestures and implied subjects naturally. Keep Japanese names consistent, never anglicize them. Follow supplied name spellings. Earlier matching Japanese terms are examples for name consistency, not translations to copy. Ignore incorrect earlier examples. Preserve who did what. Avoid literal nonsense or web outros from faulty audio."
 SYSTEM+=" Use preceding questions and following replies to resolve pronouns. In family dialogue, check who is speaking to whom before translating kinship terms. Interpret gestures from context, e.g. 万歳 when dressing means arms up. Use the full sentence across adjacent cues without repeating its translation. If source wording is implausible do not silently invent missing details. Flag uncertainty."
 SYSTEM+=" Speak in everyday English. Use brief replies, contractions and the correct direction of address. Keep turns short enough for the stated seconds, never changing the meaning. Preserve doubt, questions and negation. A mother referring to herself as お母さん in direct speech often means I. Do not add a speaker label."
-def request(rows,ids,previous,names,review,meta):
+def request(rows,ids,previous,names,review,meta,simple=False):
+    if simple and len(ids)!=1:raise ValueError('Single caption required')
     fields={}
     for i in ids:
         fields[str(i)]={'type':'object','properties':{'en':{'type':'string'},'unsure':{'type':'boolean'}},'required':['en','unsure'],'additionalProperties':False}
@@ -77,13 +78,26 @@ def request(rows,ids,previous,names,review,meta):
             examples.append([source,prior['en']])
             terms-=match
     body=dict(model=MODEL,stream=False,think=False,format=schema,keep_alive='5m',
-              options=dict(num_ctx=8192,num_predict=2048,temperature=.15),
+              options=dict(num_ctx=8192,num_predict=min(2048,192+160*len(ids)),temperature=.15),
               messages=[dict(role='system',content=SYSTEM+(' Recheck against Japanese and adjacent turns independently. For recovered speech, check especially for fictional captions, unrelated sign-offs or repetition. Recognition scores are hints, never proof. Set artifact=true only for a likely false caption. Preserve plausible dialogue including greetings and genuine repeats. Keep unsure true if unresolved. Shorten fast lines naturally when possible.' if review else '')),dict(role='user',content=json.dumps(dict(target=ids,context=context,spellings=names,earlier=examples),ensure_ascii=False))])
-    data=json.loads(api('chat',body)['message']['content'])
+    if simple:
+        i=ids[0]
+        body['options'].update(num_predict=256,temperature=.3,repeat_penalty=1.15,repeat_last_n=64)
+        body['messages']=[
+            dict(role='system',content='Translate only the target Japanese caption into concise natural English. Use the adjacent lines for context. Preserve names and meaning. Output one JSON entry keyed by the target ID. Mark doubts with unsure=true.'+(' Set artifact=true only for obvious recognition errors.' if review else '')),
+            dict(role='user',content=json.dumps(dict(id=i,target=rows[i-1][2],
+                before=rows[i-2][2] if i>1 else '',after=rows[i][2] if i<len(rows) else '',
+                names={k:v for k,v in names.items() if k in rows[i-1][2]}),ensure_ascii=False))]
+    response=api('chat',body)
+    if response.get('done_reason')=='length':raise ValueError('Translation token limit')
+    data=json.loads(response['message']['content'])
     if not isinstance(data,dict) or set(data)!=set(fields):raise ValueError('Incomplete batch')
     for item in data.values():
         if not isinstance(item,dict) or type(item.get('unsure'))!=bool or not valid(item.get('en')):raise ValueError('Malformed translation')
+        if review and type(item.get('artifact'))!=bool:raise ValueError('Incomplete review')
         item['en']=item['en'].strip()
+        if re.search(r'(.{3,48}?)\1{7,}',item['en'],re.I) or re.search(r'(.)\1{23,}',item['en']):
+            raise ValueError('Repetition in translation')
     return data
 
 def valid(t):
@@ -178,17 +192,46 @@ def translate(rows,risk,checkpoint,log,names,second,meta,recheck,auto):
         state['glossary']=qc.infer(rows,names,api,MODEL,log) if auto else names
     names=state['glossary']
     done=state['done']
-    def batch(ids,review):
-        try:result=request(rows,ids,done,names,review,meta)
-        except (ValueError,KeyError,TypeError):
-            if len(ids)==1:raise ValueError('Invalid response for cue '+str(ids[0])+'. Retry to resume.')
+    def attempt(ids,review,simple=False):
+        try:
+            return request(rows,ids,done,names,review,meta,simple)
+        except RuntimeError as exc:
+            if 'token repeat limit' not in str(exc).lower():raise
+            reason='token repeat limit'
+        except (ValueError,KeyError,TypeError) as exc:
+            reason=str(exc)[:120]
+        log(f"Retry needed | cues {ids} | {reason}")
+        return None
+
+    def batch(ids,review,split=False):
+        result=attempt(ids,review)
+        if result is None and len(ids)>1:
             mid=len(ids)//2
-            batch(ids[:mid],review);batch(ids[mid:],review);return
+            batch(ids[:mid],review,True)
+            batch(ids[mid:],review,True)
+            return
+        if result is None:
+            i=ids[0]
+            key_id=str(i)
+            result=attempt(ids,review,True)
+            if result is not None:
+                result[key_id]['retry']='simplified retry'
+            elif review:
+                result={key_id:dict(done[key_id],unsure=True,retry='kept draft after review error')}
+            else:
+                result={key_id:dict(en='[unclear]',unsure=True,retry='unresolved translation')}
+            log(f"{stamp(rows[i-1][0])} | cue {i} | {result[key_id]['retry']}")
+        elif split:
+            for item in result.values():item['retry']='smaller batch'
         if review:
             for i in ids:
                 old=done[str(i)];new=result[str(i)]
+                if old['en']=='[unclear]' and new['en']=='[unclear]':
+                    new.update(unsure=True,retry='unresolved translation')
+                elif old.get('retry') and 'retry' not in new:
+                    new['retry']='recovered on review' if old['en']=='[unclear]' else old['retry']
                 if problems(new['en']) and not problems(old['en']):
-                    result[str(i)]=dict(en=old['en'],unsure=True)
+                    result[str(i)]=dict(old,unsure=True,retry='kept draft after quality check')
                 if new.get('artifact'):result[str(i)]['artifact']=True
                 if old['en']!=result[str(i)]['en']:log(f"Revised {i} | {old['en']} -> {result[str(i)]['en']}")
             state['checked'].extend(ids)
@@ -241,6 +284,8 @@ def assemble(rows,done,risk,log,meta,names,adjust,limit):
             end=qc.end_time(rows,i,t,limit)
             if end>b:stats['extended']+=1;b=end
         reasons=[]
+        if item.get('retry') and item['retry']!='smaller batch':reasons.append(item['retry'])
+        if t=='[unclear]' and 'unresolved translation' not in reasons:reasons.append('unresolved translation')
         if item.get('artifact'):reasons.append('possible false caption')
         if info.get('origin')=='recovery':
             stats['recovered in English']+=1
@@ -307,24 +352,33 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
     pending=[];seen=set();temporary=set()
     keep=settings['only'] or settings.get('save_ja',False)
     need_embed=embed and japanese and not (seconds or start)
+    results=[]
     for p in paths:
-        movie=p.suffix.lower()=='.mp4'
-        if not movie and p.suffix.lower()!='.srt':raise ValueError('Choose MP4 or Japanese SRT')
-        tag=(f'.preview-{start}-{seconds or "end"}' if start or seconds else '')
-        stem=p.stem if movie else re.sub(r'\.v1[0-4]\.(?:large|kotoba)\.a[0-9]+\.(?:v[0-9]+|raw)(?:\.r[0-9]+)?$','',base(p))
-        root=p.parent/(stem+tag)
-        opts=[seconds,track,engine,dialogue,second,names,export]
-        prefix=qc.output_stem(p,root,{k:v for k,v in settings.items() if k not in ('open','only','save_ja','mkv','burn')},opts,keep or not movie)
-        src=Path(prefix+'.ja.srt') if movie else p
-        if movie and not keep:
-            cache=qc.reports().parent/'Working15'
-            cache.mkdir(parents=True,exist_ok=True)
-            src=cache/(qc.signature([str(Path(prefix).absolute()),p.stat().st_size,p.stat().st_mtime_ns])+'.ja.srt')
-            temporary.add(src)
-        out=Path(prefix+'.en.srt')
-        if out in seen:continue
-        seen.add(out)
-        pending.append((p,src,out,Path(prefix+'.progress.json'),Path(prefix+'.review.json')))
+        try:
+            movie=p.suffix.lower()=='.mp4'
+            if not movie and p.suffix.lower()!='.srt':raise ValueError('Choose MP4 or Japanese SRT')
+            tag=(f'.preview-{start}-{seconds or "end"}' if start or seconds else '')
+            stem=p.stem if movie else re.sub(r'\.v1[0-4]\.(?:large|kotoba)\.a[0-9]+\.(?:v[0-9]+|raw)(?:\.r[0-9]+)?$','',base(p))
+            root=p.parent/(stem+tag)
+            opts=[seconds,track,engine,dialogue,second,names,export]
+            prefix=qc.output_stem(p,root,{k:v for k,v in settings.items() if k not in ('open','only','save_ja','mkv','burn')},opts,keep or not movie)
+            src=Path(prefix+'.ja.srt') if movie else p
+            # v1.5 kept transcripts beside the source. Only reuse a matching
+            # job's transcript when its translation checkpoint is still present.
+            resume_ja=movie and src.is_file() and Path(prefix+'.progress.json').is_file()
+            if resume_ja:log('Found saved Japanese transcript for resume: '+str(src))
+            if movie and not keep and not resume_ja:
+                cache=qc.reports().parent/'Working15'
+                cache.mkdir(parents=True,exist_ok=True)
+                src=cache/(qc.signature([str(Path(prefix).absolute()),p.stat().st_size,p.stat().st_mtime_ns])+'.ja.srt')
+                temporary.add(src)
+            out=Path(prefix+'.en.srt')
+            if out in seen:continue
+            seen.add(out)
+            pending.append((p,src,out,Path(prefix+'.progress.json'),Path(prefix+'.review.json')))
+        except (OSError,ValueError) as exc:
+            log(f'Cannot prepare {p}: {exc}')
+            results.append(dict(name=p.name,status='FAILED',detail=str(exc),events=[]))
     missing=[(p,[('ja',src)]) for p,src,out,*_ in pending if not src.exists() and (keep or need_embed or not out.exists()) and p.suffix.lower()=='.mp4']
     if missing:
         with status('Stage 1 | Japanese transcription | '+engine,log):
@@ -334,12 +388,14 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
         for p,src,*_ in pending:log(('Japanese track available: ' if src.exists() else 'No track: ')+str(src))
         return
     for p,src,out,checkpoint,review in pending:
+        job=dict(name=p.name,status='FAILED',detail='No English output',events=[])
+        results.append(job)
         try:
             jobstart=time.monotonic()
             log('Input '+str(src))
             if not out.exists():
                 if not src.exists():
-                    log('Transcript missing. Check the speech report.');continue
+                    job['detail']='Transcript missing. Check the speech report.';log(job['detail']);continue
                 data=parse(src)
                 meta=qc.provenance(data,log)
                 recognition=meta.copy()
@@ -353,16 +409,20 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
                     data=[(round(r['start']*1000),round(r['end']*1000),r['text']) for r in cleaned]
                 rows,risk=screen(data,dialogue,log)
                 if not rows:
-                    log('No retained dialogue. Check track, preview length or sensitivity.');continue
+                    job['detail']='No retained dialogue. Check track, preview length or sensitivity.';log(job['detail']);continue
                 if rows:
                     with status('Stage 2 | Loading Qwen3 14B into memory',log):
                         api('chat',dict(model=MODEL,messages=[],stream=False,keep_alive='5m',options=dict(num_ctx=8192)))
                     gpu(log)
                 with status('Stage 3 | Local translation and quality checks',log):
                     done,glossary_used,reviewed=translate(rows,risk,checkpoint,log,names,second,meta,settings.get('recheck',True),settings.get('auto',True))
+                for idx,(a,b,t) in enumerate(rows,1):
+                    item=done[str(idx)]
+                    action='unresolved translation' if item['en']=='[unclear]' else item.get('retry')
+                    if action:job['events'].append((action,stamp(a)))
                 en,flags,stats=assemble(rows,done,risk,log,meta,glossary_used,settings.get('adjust',True),hi)
                 if not en:
-                    log('No usable English cues after filtering.');continue
+                    job['detail']='No usable English cues after filtering.';log(job['detail']);continue
                 counts=collections.Counter(reason for flag in flags for reason in flag['reason'])
                 summary=dict(source=str(p),japanese=total,filtered_before_translation=total-len(rows),
                     recovered_reviewed=reviewed,english=len(en),flagged=len(flags),reasons=dict(counts),
@@ -377,18 +437,30 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
                 log('Saved '+str(out))
                 if hasattr(log,'summaries'):log.summaries.append(summary)
             else:log('Reusing existing English SRT: '+str(out))
+            dest=out
             if settings.get('burn') and p.suffix.lower()=='.mp4':
-                hardsub.burn(p,out,settings['burn'],start=start,seconds=seconds,log=log)
-            if embed and not (seconds or start) and src!=p:mux(p,out,src if japanese else None,default,log,mkv=settings.get("mkv",False))
+                dest=hardsub.burn(p,out,settings['burn'],start=start,seconds=seconds,log=log)
+            if embed and not (seconds or start) and src!=p:dest=mux(p,out,src if japanese else None,default,log,mkv=settings.get("mkv",False))
             if src in temporary and out.exists() and src.exists():
                 src.unlink()
                 log('Removed temporary Japanese transcript after successful output.')
-        except Exception:log(traceback.format_exc())
+            job.update(status='OK',detail=str(dest))
+        except Exception as exc:
+            job['detail']=str(exc).splitlines()[0][:250] if str(exc) else type(exc).__name__
+            log(traceback.format_exc())
+    passed=sum(j['status']=='OK' for j in results)
+    log(f"\nBATCH SUMMARY | {passed}/{len(results)} completed | {len(results)-passed} failed")
+    for job in results:
+        log(f"{job['status']} | {job['name']} | {job['detail']}")
+        groups=collections.defaultdict(list)
+        for action,at in job['events']:groups[action].append(at)
+        for action,times in groups.items():
+            log(f"  {action} ({len(times)}) | "+', '.join(times))
 
 def main():
     import tkinter as tk
     from tkinter import ttk,filedialog,messagebox
-    root=tk.Tk();root.title('EvelK  /  Local Subtitles 1.6')
+    root=tk.Tk();root.title('EvelK  /  Local Subtitles 1.6.1')
     prefs=Path(os.environ['LOCALAPPDATA'])/'EvelK'/'subtitles16.json'
     prefs.parent.mkdir(parents=True,exist_ok=True)
     root.configure(bg='#12293b')
@@ -609,7 +681,7 @@ def main():
                     dest=mux(*manual,log=log,mkv=manual_format[0])
                     if manual_open[0]:os.startfile(str(dest.parent))
                 else:
-                    log(f'Local Subtitles 1.6 | Start {config[1]["start"]}s | Duration {config[0] or "to end"} | {config[1]}')
+                    log(f'Local Subtitles 1.6.1 | Start {config[1]["start"]}s | Duration {config[0] or "to end"} | {config[1]}')
                     folder_result=execute(paths,*config[:4],log,*config[4:])
                     if config[1]['open']:
                         for directory in ([folder_result] if folder_result else dict.fromkeys(p.parent.absolute() for p in paths)):

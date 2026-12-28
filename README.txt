@@ -1,4 +1,23 @@
-EvelK Local Subtitles 1.6 | Windows x64
+EvelK Local Subtitles 1.6.1 | Windows x64
+
+RESUMING A TRANSLATION FROM 1.5 OR 1.6
+Extract into a new folder. Start Ollama and run Start.cmd. Select the
+original MP4 files with the same paths, audio track, model, range, name
+hints, review and speech options. Choose Embedded subtitles for selectable
+tracks or Hardcoded MP4 for permanent text. Check this setting on upgrade.
+Keep the original .ja.srt and .progress.json files in place. Matching
+jobs reuse saved progress. A changed source or options may start a new job.
+Look for Resuming saved translation in the console or local report.
+
+Malformed answers and token repetition errors trigger smaller batches
+and a short single-caption retry with adjusted generation settings.
+A failed review keeps the existing wording and flags it. An unresolved
+translation becomes [unclear] and is eligible for the usual review passes.
+Model availability, connection and disk errors remain visible as errors.
+The end of the Local report lists successes, failures and timestamps of
+retries or unresolved captions for this translation run. Check the flagged
+English SRT lines before burning permanent captions. Use Open local reports
+to find the log, including when review JSON export is turned off.
 
 HARDCODED MP4
 Extract to a fresh folder and open Start.cmd. Existing installations reuse
