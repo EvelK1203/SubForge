@@ -25,7 +25,7 @@ def excluded(r):
     if not .15<=r['end']-r['start']<=max(10,len(text)*.85):return 'duration'
     return ''
 
-def scan(audio,lo,model,engine,spans,record,counts,pad=1400,quiet=False):
+def scan(audio,lo,model,engine,spans,record,counts,pad=1400,quiet=False,denoise=None):
     import numpy as np
     hi=lo+len(audio)//16
     for x,y in spans:
@@ -38,7 +38,12 @@ def scan(audio,lo,model,engine,spans,record,counts,pad=1400,quiet=False):
             continue
         # Estimate the level over active frames. Limit gain and avoid clipping.
         gain=1.
-        if engine=='enhanced':
+        if denoise is not None:
+            clip=denoise(clip)
+            if np.max(np.abs(clip))<.002:
+                counts['AI near silence']+=1
+                continue
+        elif engine=='enhanced':
             clip=wr.enhance(clip)
         elif quiet:
             frames=clip[:len(clip)//320*320].reshape(-1,320)
@@ -194,13 +199,13 @@ def secondary(audio,offset,load,settings,record,log,left,counts):
         a,b=pf.interval(r)
         # Shift the window without shifting the movie clock.
         x=max(offset,a-2750);y=min(hi,b+1950)
-        if abs(x-r['window'])<450 and r['engine']!='enhanced':
+        if abs(x-r['window'])<450 and r['engine'] not in ('enhanced','AI'):
             x=max(offset,a-950);y=min(hi,b+3150)
         if abs(x-r['window'])<450 and r['engine']=='Kotoba':return None
         if (x,y) not in cache:
             counts['offset checks']+=1
             cache[x,y]=list(scan(audio,offset,kotoba,'offset',[(x,y)],record,counts,0,True))
-        if r['engine']=='enhanced':
+        if r['engine'] in ('enhanced','AI'):
             return wr.support(r,cache[x,y])
         return confirmation(r,cache[x,y],record)
     result=combine(left,right,confirm,record,counts)
@@ -217,6 +222,24 @@ def secondary(audio,offset,load,settings,record,log,left,counts):
         wr.recover(result,left,right+offset_rows,spans,enhanced,confirm,record,counts)
     else:
         log('Enhanced audio recovery | disabled')
+    if settings.get('ai') and settings['recover'] and settings.get('profile')==pf.ULTIMATE:
+        from isolation import Denoise
+        from detection import silent
+        import time
+        t=time.monotonic()
+        denoise=Denoise()
+        spans=[(a,b) for a,b in silent(map(pf.interval,result),offset,hi) if b-a>=settings['gap']*1000]
+        windows=[w for a,b in spans for w in wr.grid(a,b,10000) if w[1]-w[0]>=500]
+        counts['AI windows']=len(windows)
+        log(f'GTCRN | {len(windows)} gap windows | original audio confirmation required')
+        def filtered():
+            for i,span in enumerate(windows,1):
+                if i%25==0:log(f'GTCRN | {i}/{len(windows)} windows')
+                yield from scan(audio,offset,kotoba,'AI',[span],record,counts,2000,True,denoise)
+        original=right+[q for batch in cache.values() for q in batch]
+        wr.recover(result,left,original,spans,filtered(),confirm,record,counts,'AI')
+        counts['AI seconds']=round(time.monotonic()-t,1)
+        log(f"GTCRN | {counts['AI confirmation']} additional cues | {counts['AI seconds']}s")
     counts['final split confirmations']=sum(r['evidence']=='split confirmation' for r in result)
     counts['final cues']=len(result)
     counts['final single for review']=sum(r['evidence']=='single model for review' for r in result)

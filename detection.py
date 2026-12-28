@@ -150,7 +150,7 @@ def transcribe(missing,track,seconds,engine,settings,log):
     mode='float16' if device=='cuda' else 'int8'
     profile=settings.get('profile',pf.STANDARD)
     enhanced=profile!=pf.STANDARD and not settings.get('compare')
-    dual=enhanced and profile==pf.MAXIMUM
+    dual=enhanced and profile in pf.DUAL
     if dual:engine='large-v3'
     model=None
     loaded=None
@@ -190,7 +190,13 @@ def transcribe(missing,track,seconds,engine,settings,log):
                 args=(offset,settings['level'],settings['bypass'],settings['recover'],settings['gap'])
                 if dual:
                     from speech_worker import recognize
-                    rows=recognize(audio,offset,device,settings,record,log)
+                    import library_cache as lc
+                    primary_key=None
+                    if settings.get('cache',True):
+                        primary_key=lc.identity(movie,settings,track,engine,seconds)
+                        primary_key[5]={k:v for k,v in primary_key[5].items() if k not in ('adaptive','whisper','ai')}
+                        primary_key[5]['phase']='primary'
+                    rows=recognize(audio,offset,device,settings,record,log,primary_key)
                 else:
                     rows,added=analyze(audio,load(engine),*args,audit if enhanced else record,log,enhanced)
                     for r in added:r['extra']=True
@@ -206,7 +212,14 @@ def transcribe(missing,track,seconds,engine,settings,log):
                     recovered=base.with_suffix('.recovered.ja.srt')
                     save(recovered,render(added,end,False))
                     log('Recovery-only track: '+str(recovered))
-                if rows:save(src,render(rows,end,False));log('Saved '+str(src))
+                if rows:
+                    text=render(rows,end,False)
+                    save(src,text)
+                    log('Saved '+str(src))
+                    if not settings.get('compare') and settings.get('cache',True):
+                        import library_cache as lc
+                        if not any(r.get('evidence')=='Large-v3 fallback' for r in rows):
+                            lc.put(movie,settings,track,engine,seconds,text,log)
                 else:log('No Japanese cues retained. See diagnostics.')
         except Exception:log(traceback.format_exc())
         log(f'Speech stage elapsed {time.monotonic()-t0:.1f}s')

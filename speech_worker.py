@@ -78,7 +78,7 @@ def fallback(left,record,log):
     log(f'WARNING | Kotoba unavailable. Large-v3 fallback retained {len(rows)} cues. Review before burning.')
     return rows
 
-def recognize(audio,offset,device,settings,record,log):
+def recognize(audio,offset,device,settings,record,log,primary_key=None):
     import numpy as np
     with tempfile.TemporaryDirectory(prefix='EvelK-speech-') as scratch:
         folder=Path(scratch)
@@ -89,18 +89,39 @@ def recognize(audio,offset,device,settings,record,log):
             ok=run(folder,stage,dev,timing,record,log)
             record('worker complete' if ok else 'worker failed',offset,offset+len(audio)//16,stage)
             return ok
-        if not attempt('primary',device,'word'):
+        import library_cache as lc
+        import quality as qc
+        target=folder/'primary.json'
+        if primary_key and not settings.get('fresh'):
+            try:
+                doc=json.loads(lc.entry(primary_key).read_text(encoding='utf8'))
+                if doc['key']==primary_key and doc['checksum']==qc.signature([primary_key,doc['data']]):
+                    target.write_text(json.dumps(doc['data']),encoding='utf8')
+                    log('Large-v3 cache hit | running secondary checks')
+                    record('primary cache hit',offset,offset+len(audio)//16,len(doc['data'][0]))
+            except (OSError,ValueError,KeyError,TypeError):pass
+        reused=target.exists()
+        if not reused and not attempt('primary',device,'word'):
             log('Retrying Large-v3 on CPU with segment timing.')
             if not attempt('primary','cpu','segment'):
                 raise RuntimeError('Large-v3 failed twice. See the worker exit code in the Local report.')
+        if primary_key and not reused:
+            try:
+                data=json.loads(target.read_text(encoding='utf8'))
+                lc.write(lc.entry(primary_key),dict(key=primary_key,data=data,checksum=qc.signature([primary_key,data])))
+            except OSError as e:log('Primary cache write skipped | '+str(e))
         if attempt('secondary',device,'segment'):
             return json.loads((folder/'secondary.json').read_text(encoding='utf8'))
         if device!='cpu':
             log('Retrying Kotoba on CPU. Large-v3 results retained.')
             if attempt('secondary','cpu','segment'):
                 return json.loads((folder/'secondary.json').read_text(encoding='utf8'))
+        if settings.get('ai'):
+            raise RuntimeError('Ultimate secondary pass failed. Primary progress retained when caching is enabled. Retry with AI denoising off.')
         left,_=json.loads((folder/'primary.json').read_text(encoding='utf8'))
         return fallback(left,record,log)
 
 if __name__=='__main__':
+    import isolation
+    isolation.disable_telemetry()
     worker(Path(sys.argv[1]),*sys.argv[2:])

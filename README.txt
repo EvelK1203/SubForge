@@ -1,3 +1,78 @@
+EvelK Local Subtitles 1.8.0 | Windows x64
+
+START HERE
+Extract all files together into a fresh folder. Keep your current models,
+runtime and prior app folder. Maximum Accuracy remains the default for
+fresh preferences. Existing settings are remembered.
+
+For Ultimate with AI denoising, run Prepare Ultimate.cmd once online.
+It downloads gtcrn_simple.onnx from the sherpa-onnx speech enhancement
+release, verifies a pinned SHA-256 checksum and tests one second of silence.
+The model is stored under %LOCALAPPDATA%\EvelK\Models. The app uses
+ONNX Runtime, already needed by faster-whisper. This preparation does
+not download Whisper or Qwen. On a new PC first follow the main setup
+instructions below for Prepare Models.cmd and Prepare Kotoba.cmd.
+
+Run Start.cmd. Choose Ultimate Accuracy on the main screen. Use Speech
+to toggle Enhanced audio recovery and AI denoising independently. Both
+require Rescan long gaps. AI is enabled by default in Ultimate only.
+For an install without GTCRN, uncheck AI denoising. No media is sent to
+a translation service. Local Ollama must be running for English output.
+The app calls ONNX Runtime's telemetry opt-out at startup. For strict
+offline operation disconnect the internet after preparation, keeping LAN
+access for network drives. The program is not a network firewall.
+
+WHAT CHANGED
+Ultimate uses Large-v3 and Kotoba with the existing conservative checks.
+After initial recognition, it runs a CPU speech denoiser on remaining
+gaps meeting the Gap setting. Kotoba reads the filtered windows. The app
+requires support from the original, non-GTCRN audio before adding a line.
+This can be another pass by the same model. It never rewrites the MP4.
+GTCRN reduces noise. It cannot guarantee separation of voices or recover
+every whisper. Look for GTCRN counts in the Local report and AI evidence
+in Speech JSONL. A failed Ultimate AI worker is reported as a failure
+instead of quietly publishing a reduced single-model result.
+
+Ultimate uses gaps longer than 6.5 seconds as conversation boundaries,
+up to ten surrounding cues per side, smaller translation batches, negative
+meaning checks, and punctuation cleanup. These are heuristics. Its review
+JSON prioritizes high, review and info items. IDs still refer to SRT order.
+Standard, Enhanced and Maximum keep their original translation prompts.
+
+CACHE TAB
+Keep Japanese transcripts locally for reuse is on by default. Cache files
+contain dialogue and paths under %LOCALAPPDATA%\EvelK\SpeechCache18.
+Manage cached transcripts removes selected cache entries only. The primary
+entry contains the first recognizer's candidates. Keeping it lets you
+repeat Kotoba and the optional recovery passes without running Large-v3
+again when the primary settings match. Changing track, path, file size,
+modification time or relevant speech settings invalidates a matching hit.
+The cache starts with runs made using 1.8.0. Existing reports are not
+automatically imported. Turning it off stops new cache reads and writes.
+Translation checkpoints and unfinished work are separate.
+
+Normal / resume may reuse a completed output. For a fresh English copy
+choose New translation using cached speech. This reruns translation and
+uses a separate output name. A cache miss runs speech. Force fresh speech
+and translation bypasses both caches for that run. A matching full movie
+cache takes priority for a preview. Cue times are absolute and clipped
+at the preview boundaries. A preview made before the full run can differ.
+No new Speech report is expected on a complete cache hit.
+The model field accepts an exact installed local Ollama tag. Keep qwen3:14b
+for comparisons. Alternative models must support the app's JSON schema.
+
+BATCH RECOVERY
+Start.cmd offers to restore the last unfinished list, saved options and
+remaining files. You can also use Resume unfinished batch in Cache. It
+remembers one batch at a time and removes completed files from the list.
+A new job may replace this list after confirmation. Checkpoints remain.
+Keep mapped drives connected and the source files unchanged. Do not run
+multiple batches simultaneously. The queue contains local paths and options.
+The normal save destination remains beside the movie.
+
+See TESTS.txt for the short A/B validation plan.
+
+OLDER RELEASE NOTES AND REFERENCE
 EvelK Local Subtitles 1.7.6 | Windows x64
 
 SAVE AND RESUME UPDATE

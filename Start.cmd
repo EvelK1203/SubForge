@@ -36,6 +36,7 @@ if exist "%CUDA_LIB%\cublas64_12.dll" goto engine
 "%PY%" -c "import tkinter,faster_whisper,ctranslate2,imageio_ffmpeg;print(imageio_ffmpeg.get_ffmpeg_exe())" || goto fail
 echo ready>"%ENV%\ready.txt"
 :run
+if /i "%~1"=="--ultimate" goto ultimate
 if /i "%~1"=="--kotoba" goto kotoba
 if /i "%~1"=="--prepare" goto prepare
 set "HF_HUB_OFFLINE=1"
@@ -43,6 +44,11 @@ set "HF_HUB_DISABLE_TELEMETRY=1"
 "%PY%" -X faulthandler -u local.py %*
 set "APP_RC=%ERRORLEVEL%"
 if not "%APP_RC%"=="0" echo Local Subtitles exited unexpectedly. Windows exit code %APP_RC%. Check the latest Local and Speech reports.
+goto end
+:ultimate
+echo Preparing local speech denoising...
+"%PY%" -c "import onnxruntime as ort; ort.disable_telemetry_events()" || goto fail
+"%PY%" isolation.py || goto fail
 goto end
 :kotoba
 echo Downloading optional Japanese Kotoba model...

@@ -5,7 +5,8 @@ import re
 from subtitles import stamp
 import quality as qc
 
-STANDARD,ENHANCED,MAXIMUM=PROFILES=('Standard','Enhanced','Maximum Accuracy')
+STANDARD,ENHANCED,MAXIMUM,ULTIMATE=PROFILES=('Standard','Enhanced','Maximum Accuracy','Ultimate Accuracy')
+DUAL=(MAXIMUM,ULTIMATE)
 KOTOBA='kotoba-tech/kotoba-whisper-v2.0-faster'
 
 def interval(row):
