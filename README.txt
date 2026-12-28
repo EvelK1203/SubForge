@@ -1,4 +1,43 @@
-EvelK Local Subtitles 1.6.2 | Windows x64
+EvelK Local Subtitles 1.6.3 | Windows x64
+
+TRANSLATION AND RECOVERY
+Extract into a new folder and launch Start.cmd with Ollama running.
+No new models or packages are required for an existing 1.6.2 setup.
+Check the output mode, range and name hints before starting.
+
+New translations use up to ten cues per draft request and four per
+review. Long or complex text and long pauses split groups earlier.
+The app reads local Ollama replies as they arrive. A detected text loop
+closes that request and triggers the smaller-batch retry path.
+
+After the normal passes the app checks [unclear] captions separately.
+It can use nearby Japanese text to propose wording. A second request
+to the same model checks the wording against the target line alone.
+Doubtful results stay [unclear]. The app skips sounds, weak recognition
+and suspected artifacts when detected. Accepted replacements remain
+flagged for human review. This step uses text only and cannot verify
+what was actually spoken. It may increase processing time. Review the
+English SRT before burning permanent subtitles if accuracy is important.
+
+READING THE LOCAL REPORT
+Open local reports and find BATCH SUMMARY at the end of the Local log.
+Retry messages count failed draft and review requests, including nested
+retries. Text after retries counts unique affected cues with usable text
+excluding drafts preserved after a review request failed. It measures
+availability of text, not translation accuracy. Context recovered counts
+accepted replacements out of all unclear candidates, including skipped
+ones. Recovery errors count failed context checks separately.
+Still unclear shows the origin of the placeholder. Technical means the
+draft retries failed. Model means the model itself marked the line unclear.
+Legacy means an earlier checkpoint lacked the reason. A timestamp list
+helps locate these lines. The per-movie SUMMARY includes retry_stats.
+Stats cover saved v1.6.3 progress plus this run. Previous versions did
+not record full retry counts in checkpoints.
+
+Previously finished English SRTs are reused when settings match. They are
+not revised automatically. To test a fresh translation without touching
+older files, copy a source MP4 to a new folder and use a short preview.
+Embedding and hardcoding are unchanged.
 
 HARDCODED FILE SIZE
 Extract into a new folder and run Start.cmd. Existing models and 1.6

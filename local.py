@@ -2,7 +2,7 @@
 import os, sys, json, re, time, hashlib, traceback, textwrap, datetime, http.client
 from pathlib import Path
 import quality as qc
-import hardsub
+import hardsub, recovery as rescue
 from subtitles import save, stamp, clean
 from detection import clock, transcribe, threshold
 MODEL='qwen3:14b'
@@ -14,6 +14,9 @@ def api(endpoint,payload=None):
                      None if payload is None else json.dumps(payload).encode(),
                      {'Content-Type':'application/json'})
         r=conn.getresponse()
+        if r.status==200 and payload and payload.get('stream'):
+            try:return rescue.streamed(r)
+            finally:r.close()
         data=json.loads(r.read())
         if r.status!=200 or 'error' in data:
             raise RuntimeError(str(data.get('error',r.status)))
@@ -77,7 +80,7 @@ def request(rows,ids,previous,names,review,meta,simple=False):
         if match:
             examples.append([source,prior['en']])
             terms-=match
-    body=dict(model=MODEL,stream=False,think=False,format=schema,keep_alive='5m',
+    body=dict(model=MODEL,stream=True,think=False,format=schema,keep_alive='5m',
               options=dict(num_ctx=8192,num_predict=min(2048,192+160*len(ids)),temperature=.15),
               messages=[dict(role='system',content=SYSTEM+(' Recheck against Japanese and adjacent turns independently. For recovered speech, check especially for fictional captions, unrelated sign-offs or repetition. Recognition scores are hints, never proof. Set artifact=true only for a likely false caption. Preserve plausible dialogue including greetings and genuine repeats. Keep unsure true if unresolved. Shorten fast lines naturally when possible.' if review else '')),dict(role='user',content=json.dumps(dict(target=ids,context=context,spellings=names,earlier=examples),ensure_ascii=False))])
     if simple:
@@ -181,7 +184,7 @@ def gpu(log):
 def problems(t):
     return '[unclear]' in t.lower() or re.search(JP+'|[А-Яа-я가-힣�]',t) or re.search(r'(?i)thank(s| you) for watching|like and subscribe',t)
 
-def translate(rows,risk,checkpoint,log,names,second,meta,recheck,auto):
+def translate(rows,risk,checkpoint,log,names,second,meta,recheck,auto,metrics=None):
     key=hashlib.sha256((MODEL+SYSTEM+str(names)+srt(rows)+str((second,recheck,auto))).encode()).hexdigest()
     state=dict(key=key,done={},checked=[])
     if checkpoint.exists():
@@ -192,6 +195,12 @@ def translate(rows,risk,checkpoint,log,names,second,meta,recheck,auto):
         state['glossary']=qc.infer(rows,names,api,MODEL,log) if auto else names
     names=state['glossary']
     done=state['done']
+    state.setdefault('legacy',[k for k,v in done.items() if rescue.marker.search(v['en'])])
+    for k in ('retry_ids','draft_errors','kept','rescues','errors'):state.setdefault(k,{})
+    def save_progress():
+        part=checkpoint.with_suffix('.partial')
+        part.write_text(json.dumps(state,ensure_ascii=False),encoding='utf8')
+        part.replace(checkpoint)
     def attempt(ids,review,simple=False):
         try:
             return request(rows,ids,done,names,review,meta,simple)
@@ -200,6 +209,8 @@ def translate(rows,risk,checkpoint,log,names,second,meta,recheck,auto):
             reason='token repeat limit'
         except (ValueError,KeyError,TypeError) as exc:
             reason=str(exc)[:120]
+        for i in ids:state['retry_ids'][str(i)]=True
+        state['errors'][reason]=state['errors'].get(reason,0)+1
         log(f"Retry needed | cues {ids} | {reason}")
         return None
 
@@ -217,8 +228,10 @@ def translate(rows,risk,checkpoint,log,names,second,meta,recheck,auto):
             if result is not None:
                 result[key_id]['retry']='simplified retry'
             elif review:
+                state['kept'][key_id]=True
                 result={key_id:dict(done[key_id],unsure=True,retry='kept draft after review error')}
             else:
+                state['draft_errors'][key_id]=True
                 result={key_id:dict(en='[unclear]',unsure=True,retry='unresolved translation')}
             log(f"{stamp(rows[i-1][0])} | cue {i} | {result[key_id]['retry']}")
         elif split:
@@ -236,9 +249,7 @@ def translate(rows,risk,checkpoint,log,names,second,meta,recheck,auto):
                 if old['en']!=result[str(i)]['en']:log(f"Revised {i} | {old['en']} -> {result[str(i)]['en']}")
             state['checked'].extend(ids)
         done.update(result)
-        part=checkpoint.with_suffix('.partial')
-        part.write_text(json.dumps(state,ensure_ascii=False),encoding='utf8')
-        part.replace(checkpoint)
+        save_progress()
     recovered={i for i,(a,b,t) in enumerate(rows,1) if meta.get(a,{}).get('origin')=='recovery'}
     for stage in ['draft','recovery','uncertain']:
         review=stage!='draft'
@@ -251,16 +262,49 @@ def translate(rows,risk,checkpoint,log,names,second,meta,recheck,auto):
                   (i in risk or done[str(i)]['unsure'] or problems(done[str(i)]['en'])
                   or len(done[str(i)]['en'])>max(15,21*(b-a)/1000))]
         else:todo=[i for i in range(1,len(rows)+1) if str(i) not in done]
+        if review:
+            todo=[i for i in todo if str(i) not in state['rescues'] and not rescue.marker.search(done[str(i)]['en'])]
         step=4 if review else BATCH
         label={'draft':'Translating','recovery':'Reviewing recovered cues','uncertain':'Reviewing uncertain or fast cues'}[stage]
         log(f'{label}: {len(todo)} pending')
         start=time.monotonic()
-        for k in range(0,len(todo),step):
-            batch(todo[k:k+step],review)
-            n=min(len(todo),k+step)
+        n=0
+        for group in rescue.batches(rows,todo,step):
+            batch(group,review)
+            n+=len(group)
             eta=(time.monotonic()-start)*(len(todo)-n)/n
             log(f'{label} {n}/{len(todo)} | pass ETA {datetime.timedelta(seconds=round(eta))}')
         log(f"{label} elapsed: {time.monotonic()-start:.1f}s")
+    pending=[i for i in range(1,len(rows)+1) if rescue.marker.search(done[str(i)]['en'])
+             and str(i) not in state['rescues']]
+    log(f'Checking unclear captions | {len(pending)} pending')
+    for pos,i in enumerate(pending,1):
+        k=str(i)
+        a,b,t=rows[i-1]
+        item=done[k]
+        item['unsure']=True
+        outcome='skipped'
+        candidate=None
+        if (not item.get('artifact') and not qc.weak(meta.get(a,{})) and not sound(t)
+                and not qc.stock(t) and re.search(JP,t) and len(t)<=200
+                and item['en'].strip().lower()=='[unclear]'):
+            try:
+                candidate=rescue.rescue(api,MODEL,rows,i,names,
+                    lambda en:valid(en) and not problems(en) and not qc.english_stock(en))
+                outcome='accepted' if candidate else 'unconfirmed'
+            except (RuntimeError,ValueError,KeyError,TypeError) as exc:
+                if isinstance(exc,RuntimeError) and 'token repeat limit' not in str(exc).lower():raise
+                outcome='error'
+                log(f'Recovery request failed | {i} | {str(exc)[:120]}')
+        if candidate:
+            item.update(en=candidate,retry='context recovery')
+        else:
+            item['retry']=('technical fallback' if k in state['draft_errors'] else
+                           'legacy unclear' if k in state['legacy'] else 'model marked unclear')
+        state['rescues'][k]=outcome
+        log(f'{stamp(a)} | cue {i} | {item["retry"]} | {outcome} | {pos}/{len(pending)}')
+        save_progress()
+    if metrics is not None:metrics.update(rescue.report(state))
     return done,names,len(recovered.intersection(state['checked']))
 
 def assemble(rows,done,risk,log,meta,names,adjust,limit):
@@ -415,16 +459,18 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
                         api('chat',dict(model=MODEL,messages=[],stream=False,keep_alive='5m',options=dict(num_ctx=8192)))
                     gpu(log)
                 with status('Stage 3 | Local translation and quality checks',log):
-                    done,glossary_used,reviewed=translate(rows,risk,checkpoint,log,names,second,meta,settings.get('recheck',True),settings.get('auto',True))
+                    metrics={}
+                    done,glossary_used,reviewed=translate(rows,risk,checkpoint,log,names,second,meta,settings.get('recheck',True),settings.get('auto',True),metrics)
+                job['metrics']=metrics
                 for idx,(a,b,t) in enumerate(rows,1):
                     item=done[str(idx)]
-                    action='unresolved translation' if item['en']=='[unclear]' else item.get('retry')
+                    action=item.get('retry')
                     if action:job['events'].append((action,stamp(a)))
                 en,flags,stats=assemble(rows,done,risk,log,meta,glossary_used,settings.get('adjust',True),hi)
                 if not en:
                     job['detail']='No usable English cues after filtering.';log(job['detail']);continue
                 counts=collections.Counter(reason for flag in flags for reason in flag['reason'])
-                summary=dict(source=str(p),japanese=total,filtered_before_translation=total-len(rows),
+                summary=dict(source=str(p),retry_stats=metrics,japanese=total,filtered_before_translation=total-len(rows),
                     recovered_reviewed=reviewed,english=len(en),flagged=len(flags),reasons=dict(counts),
                     observations=stats,recovery_source=sum(x.get('origin')=='recovery' for x in recognition.values()),translation_stage_seconds=round(time.monotonic()-jobstart,1))
                 summary['output']=str(out)
@@ -452,6 +498,11 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
     log(f"\nBATCH SUMMARY | {passed}/{len(results)} completed | {len(results)-passed} failed")
     for job in results:
         log(f"{job['status']} | {job['name']} | {job['detail']}")
+        if 'metrics' in job:
+            m=job['metrics']
+            rate='n/a' if not m['unique_retry_cues'] else str(m['retry_text_rate_pct'])+'%'
+            log(f"  Retry messages {m['retry_messages']} | Text after retries {m['retry_with_text']}/{m['unique_retry_cues']} ({rate}) | Drafts kept after review errors {m['retained_after_review_error']}")
+            log(f"  Context recovered {m['context_recovered']}/{m['context_candidates']} | Recovery errors {m['context_errors']} | Still unclear {m['unresolved_total']} (technical {m['unresolved_technical']}, model {m['unresolved_model']}, legacy {m['unresolved_legacy']})")
         groups=collections.defaultdict(list)
         for action,at in job['events']:groups[action].append(at)
         for action,times in groups.items():
@@ -460,7 +511,7 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
 def main():
     import tkinter as tk
     from tkinter import ttk,filedialog,messagebox
-    root=tk.Tk();root.title('EvelK  /  Local Subtitles 1.6.2')
+    root=tk.Tk();root.title('EvelK  /  Local Subtitles 1.6.3')
     prefs=Path(os.environ['LOCALAPPDATA'])/'EvelK'/'subtitles16.json'
     prefs.parent.mkdir(parents=True,exist_ok=True)
     root.configure(bg='#12293b')
@@ -715,7 +766,7 @@ def main():
                     dest=mux(*manual,log=log,mkv=manual_format[0])
                     if manual_open[0]:os.startfile(str(dest.parent))
                 else:
-                    log(f'Local Subtitles 1.6.2 | Start {config[1]["start"]}s | Duration {config[0] or "to end"} | {config[1]}')
+                    log(f'Local Subtitles 1.6.3 | Start {config[1]["start"]}s | Duration {config[0] or "to end"} | {config[1]}')
                     folder_result=execute(paths,*config[:4],log,*config[4:])
                     if config[1]['open']:
                         for directory in ([folder_result] if folder_result else dict.fromkeys(p.parent.absolute() for p in paths)):
