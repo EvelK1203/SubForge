@@ -1,6 +1,19 @@
-EvelK Local Subtitles 1.5 | Windows x64
+EvelK Local Subtitles 1.5.1 | Windows x64
 
-UPGRADE FROM 1.2 THROUGH 1.4
+JAPANESE SRT OUTPUT
+Start.cmd > Preview & input > Save Japanese SRT beside the movie.
+Default off for regular MP4 runs and previews. The same Japanese transcript
+is used for translation, gap recovery, name detection and quality checks.
+Turning this off also skips the extra recovery-only SRT. Logs and review
+files may still include Japanese text. Existing files are left alone.
+The separate MP4 tab setting for embedding Japanese is independent.
+Japanese-only and diagnostic comparison modes still save Japanese SRTs.
+The temporary transcript lives under %LOCALAPPDATA%\EvelK\Working15
+until successful output. Rerun interrupted jobs with the same settings
+to reuse it. An existing Japanese SRT supplied as input is never removed.
+The choice is remembered after Run locally.
+
+UPGRADE FROM 1.2 THROUGH 1.5
 Extract this ZIP into a new folder. Keep existing 1.0 and 1.1 runtime folders.
 Start Ollama, then run Start.cmd. Existing Large-v3 and Qwen3 14B downloads
 are reused. For optional Japanese Kotoba-Whisper v2.0, run Prepare Kotoba.cmd
@@ -118,7 +131,7 @@ and errors. ETA is per translation pass. Loading reports every 20 seconds.
 Reports and progress files can contain paths and dialogue.
 
 OUTPUT AND RESUME
-Full runs use Movie.en.srt, Movie.ja.srt and optional Movie.review.json
+Full runs use Movie.en.srt and optional Movie.ja.srt and Movie.review.json
 beside the source. Where names are occupied, .v15 or a numbered variant
 is used instead. Previews include the selected start and duration in seconds.
 A local Jobs15 index tracks inputs, timestamps and settings for resuming.

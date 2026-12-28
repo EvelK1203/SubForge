@@ -9,7 +9,7 @@ def reports():
 def signature(value):
     return hashlib.sha256(json.dumps(value,ensure_ascii=False,sort_keys=True).encode()).hexdigest()
 
-def output_stem(p,root,settings,options):
+def output_stem(p,root,settings,options,keep=True):
     """Reserve a short basename. Only resume jobs with matching inputs and options."""
     st=p.stat()
     key=signature([str(p.absolute()),st.st_size,st.st_mtime_ns,settings,options])
@@ -22,7 +22,7 @@ def output_stem(p,root,settings,options):
             if manifest.read_text()==key:return prefix
             continue
         suffixes=['.en.srt','.review.json','.progress.json']
-        if p.suffix.lower()=='.mp4':suffixes+=['.ja.srt','.jp.srt']
+        if keep and p.suffix.lower()=='.mp4':suffixes+=['.ja.srt','.jp.srt']
         if any(Path(prefix+s).exists() for s in suffixes):continue
         try:
             with manifest.open('x') as f:f.write(key)

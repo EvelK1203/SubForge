@@ -154,7 +154,7 @@ def transcribe(missing,track,seconds,engine,settings,log):
                 log(f'{stamp(offset)} to {stamp(end)} | {settings}')
                 rows,added=analyze(audio,model,offset,settings['level'],settings['bypass'],settings['recover'],settings['gap'],record,log)
                 del audio
-                if added:
+                if added and (settings.get('save_ja',False) or settings.get('compare') or settings.get('only')):
                     recovered=base.with_suffix('.recovered.ja.srt')
                     save(recovered,render(added,end,False))
                     log('Recovery-only track: '+str(recovered))

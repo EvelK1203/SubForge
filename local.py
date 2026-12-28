@@ -303,7 +303,9 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
     start=settings['start']
     if settings.get('compare'):return compare(paths,seconds,settings,track,engine,log)
     if not settings['only']:ready()
-    pending=[];seen=set()
+    pending=[];seen=set();temporary=set()
+    keep=settings['only'] or settings.get('save_ja',False)
+    need_embed=embed and japanese and not (seconds or start)
     for p in paths:
         movie=p.suffix.lower()=='.mp4'
         if not movie and p.suffix.lower()!='.srt':raise ValueError('Choose MP4 or Japanese SRT')
@@ -311,13 +313,18 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
         stem=p.stem if movie else re.sub(r'\.v1[0-4]\.(?:large|kotoba)\.a[0-9]+\.(?:v[0-9]+|raw)(?:\.r[0-9]+)?$','',base(p))
         root=p.parent/(stem+tag)
         opts=[seconds,track,engine,dialogue,second,names,export]
-        prefix=qc.output_stem(p,root,{k:v for k,v in settings.items() if k not in ('open','only')},opts)
+        prefix=qc.output_stem(p,root,{k:v for k,v in settings.items() if k not in ('open','only','save_ja')},opts,keep or not movie)
         src=Path(prefix+'.ja.srt') if movie else p
+        if movie and not keep:
+            cache=qc.reports().parent/'Working15'
+            cache.mkdir(parents=True,exist_ok=True)
+            src=cache/(qc.signature([str(Path(prefix).absolute()),p.stat().st_size,p.stat().st_mtime_ns])+'.ja.srt')
+            temporary.add(src)
         out=Path(prefix+'.en.srt')
         if out in seen:continue
         seen.add(out)
         pending.append((p,src,out,Path(prefix+'.progress.json'),Path(prefix+'.review.json')))
-    missing=[(p,[('ja',src)]) for p,src,out,*_ in pending if not src.exists() and (settings['only'] or not out.exists()) and p.suffix.lower()=='.mp4']
+    missing=[(p,[('ja',src)]) for p,src,out,*_ in pending if not src.exists() and (keep or need_embed or not out.exists()) and p.suffix.lower()=='.mp4']
     if missing:
         with status('Stage 1 | Japanese transcription | '+engine,log):
             transcribe(missing,track,seconds,engine,settings,log)
@@ -370,12 +377,15 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
                 if hasattr(log,'summaries'):log.summaries.append(summary)
             else:log('Reusing existing English SRT: '+str(out))
             if embed and not (seconds or start) and src!=p:mux(p,out,src if japanese else None,default,log)
+            if src in temporary and out.exists() and src.exists():
+                src.unlink()
+                log('Removed temporary Japanese transcript after successful output.')
         except Exception:log(traceback.format_exc())
 
 def main():
     import tkinter as tk
     from tkinter import ttk,filedialog,messagebox
-    root=tk.Tk();root.title('EvelK  /  Local Subtitles 1.5')
+    root=tk.Tk();root.title('EvelK  /  Local Subtitles 1.5.1')
     prefs=Path(os.environ['LOCALAPPDATA'])/'EvelK'/'subtitles15.json'
     prefs.parent.mkdir(parents=True,exist_ok=True)
     root.configure(bg='#12293b')
@@ -424,6 +434,7 @@ def main():
         offset.set('11:00');minutes.set('2:00');model.current(0)
         level.set(70);gap.set('20');comparison.current(1);tabs.select(detect)
     ttk.Button(setup,text='Compare detection at 11:00 – 13:00',command=breakfast).pack(fill='x')
+    save_ja=option(setup,'Save Japanese SRT beside the movie')
     second=option(quality,'Recheck uncertain and fast lines',True)
     recheck=option(quality,'Review recovered speech with Qwen',True)
     auto=option(quality,'Detect names and normalize spelling',True)
@@ -437,7 +448,7 @@ def main():
     default=option(media,'Mark English as the default subtitle track',True)
     ttk.Label(media,text='Creates a separate .subtitled.mp4 file.\nPreviews and SRT-only jobs skip auto-embedding.\nThe button below works without translation.').pack(anchor='w',pady=8)
     openfolder=option(media,'Open output folder when finished',True)
-    fields=dict(recheck=recheck,auto=auto,adjust=adjust,open=openfolder,offset=offset,duration=minutes,track=track,level=level,bypass=bypass,
+    fields=dict(save_ja=save_ja,recheck=recheck,auto=auto,adjust=adjust,open=openfolder,offset=offset,duration=minutes,track=track,level=level,bypass=bypass,
         recover=recovery,gap=gap,only=only,second=second,dialogue=dialogue,export=export,
         names=names,embed=embed,japanese=japanese,default=default)
     defaults={k:v.get() for k,v in fields.items()}
@@ -482,7 +493,7 @@ def main():
     def start():
         try:
             seconds=clock(minutes.get())
-            settings=dict(recheck=recheck.get(),auto=auto.get(),adjust=adjust.get(),open=openfolder.get(),start=clock(offset.get()),level=level.get(),bypass=bypass.get(),
+            settings=dict(save_ja=save_ja.get(),recheck=recheck.get(),auto=auto.get(),adjust=adjust.get(),open=openfolder.get(),start=clock(offset.get()),level=level.get(),bypass=bypass.get(),
                           recover=recovery.get(),gap=int(gap.get()),only=only.get(),compare=comparison.current())
             if not 3<=settings['gap']<=600:raise ValueError('Minimum gap must be 3 to 600 seconds.')
             if (settings['only'] or settings['compare']) and any(p.suffix.lower()!='.mp4' for p in paths):
@@ -519,7 +530,7 @@ def main():
                     dest=mux(*manual,log=log)
                     if manual_open[0]:os.startfile(str(dest.parent))
                 else:
-                    log(f'Local Subtitles 1.5 | Start {config[1]["start"]}s | Duration {config[0] or "to end"} | {config[1]}')
+                    log(f'Local Subtitles 1.5.1 | Start {config[1]["start"]}s | Duration {config[0] or "to end"} | {config[1]}')
                     folder_result=execute(paths,*config[:4],log,*config[4:])
                     if config[1]['open']:
                         for directory in ([folder_result] if folder_result else dict.fromkeys(p.parent.absolute() for p in paths)):
