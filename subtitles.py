@@ -35,12 +35,14 @@ def save(path, content):
     finally:
         temp.unlink(missing_ok=True)
 
-def decode(exe, video, track, sample, start=0):
+def decode(exe, video, track, sample, start=0, normalize=False):
     import numpy as np
     args = [exe,'-nostdin','-v','error','-i',str(video),'-map',f'0:a:{track}']
     if start:args[4:4]=['-ss',str(start)]
     if sample:
         args.extend(['-t',str(sample)])
+    if normalize:
+        args+=['-af','aresample=16000,dynaudnorm=f=200:g=9:p=0.92:m=8:t=0.003']
     p = subprocess.run(args+['-ac','1','-ar','16000','-f','s16le','pipe:1'],capture_output=True)
     if p.returncode or not p.stdout:
         raise ValueError(p.stderr.decode(errors='replace') or 'No audio found')
@@ -120,7 +122,7 @@ def clean(rows, code, cap, report):
             counts['shortened']+=1
             report(f'{stamp(round(a*1000))} shortened from {d:.1f}s | {t}')
             b=a+cap
-        kept.append(dict(start=a,end=b,text=t))
+        kept.append(dict(row,start=a,end=b,text=t))
     report(f"{code}: {len(kept)} retained, {counts['removed']} removed, {counts['review']} flagged, {counts['shortened']} shortened")
     return kept
 

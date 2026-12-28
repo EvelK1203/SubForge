@@ -1,3 +1,4 @@
+import profiles as pf, gc
 """Speech windows and conservative gap recovery, using milliseconds on the movie clock."""
 import json, os, time, re, datetime, traceback
 from pathlib import Path
@@ -56,18 +57,19 @@ def reject(r):
     if r['end']-r['start']>max(4,len(t)*.65) or r['end']-r['start']<.20:return 'implausible duration'
     return ''
 
-def analyze(audio,model,offset,level,bypass,recover,gap,record,log):
+def analyze(audio,model,offset,level,bypass,recover,gap,record,log,enhanced=False,secondary=None):
     from tqdm import tqdm
     limit=offset+len(audio)//16
     t0=time.monotonic()
-    if bypass:
+    if secondary is not None:groups=secondary
+    elif bypass:
         record('Silero bypassed',offset,limit)
         groups=list(chunks(offset,limit,24000))
-    else:groups=windows(audio,level,offset,record)
+    else:groups=windows(audio,min(100,level+8) if enhanced else level,offset,record)
     log(f'Primary: {len(groups)} windows | detection {time.monotonic()-t0:.1f}s')
     def scan(work,retry):
         stage='recovery' if retry else 'primary'
-        for a,b in tqdm(work,desc=stage,unit='window'):
+        for a,b in tqdm(work,desc=stage,unit='window',disable=len(work)<2):
             record(stage+' input',a,b)
             clip=audio[(a-offset)*16:(b-offset)*16]
             segments,_=model.transcribe(clip,language='ja',task='transcribe',
@@ -101,7 +103,21 @@ def analyze(audio,model,offset,level,bypass,recover,gap,record,log):
         log(line)
         record('filter',offset,limit,line)
     start=time.monotonic()
+    if secondary is not None:
+        return normalize(clean(scan(groups,True),'ja',0,report)),[]
     primary=normalize(clean(scan(groups,False),'ja',0,report))
+    if enhanced:
+        import numpy as np
+        def quiet_scan(work):
+            # Raise low-amplitude windows on the recognition copy only.
+            for a,b in work:
+                view=audio[(a-offset)*16:(b-offset)*16]
+                peak=float(np.max(np.abs(view))) if len(view) else 0
+                if peak<.003:
+                    record('quiet window skipped',a,b)
+                    continue
+                if peak<.45:view*=min(4,.45/peak)
+                yield from scan([(a,b)],True)
     log(f'Primary recognition {time.monotonic()-start:.1f}s | {len(primary)} accepted')
     for r in primary:record('primary accepted',round(r['start']*1000),round(r['end']*1000),r['text'])
     added=[]
@@ -110,12 +126,12 @@ def analyze(audio,model,offset,level,bypass,recover,gap,record,log):
         holes=list(silent([(round(r['start']*1000),round(r['end']*1000)) for r in primary],offset,limit))
         work=[]
         for a,b in holes:
-            if b-a>=gap*1000:
+            if b-a>=(min(gap,5) if enhanced else gap)*1000:
                 record('gap selected',a,b)
                 # Anchor at the next caption so the lead-in to dialogue stays together.
-                work.extend((a+b-y,a+b-x) for x,y in reversed(list(chunks(a,b,12000))))
+                work.extend((a+b-y,a+b-x) for x,y in reversed(list(chunks(a,b,8000 if enhanced else 12000))))
         log(f'Recovery: {len(work)} short windows without Silero')
-        for r in clean(scan(work,True),'ja',0,report):
+        for r in clean(quiet_scan(work) if enhanced else scan(work,True),'ja',0,report):
             if added and added[-1]['text']==r['text'] and r['start']-added[-1]['end']<15:
                 record('recovery duplicate',round(r['start']*1000),round(r['end']*1000),r['text']);continue
             added.append(r)
@@ -132,9 +148,25 @@ def transcribe(missing,track,seconds,engine,settings,log):
     from faster_whisper import WhisperModel
     device='cuda' if ctranslate2.get_cuda_device_count() else 'cpu'
     mode='float16' if device=='cuda' else 'int8'
-    log(f'Loading {engine} | {device} {mode} | audio track {track+1}')
-    model=WhisperModel(engine,device=device,compute_type=mode,local_files_only=True)
-    log('Loaded on '+str(model.model.device))
+    profile=settings.get('profile',pf.STANDARD)
+    enhanced=profile!=pf.STANDARD and not settings.get('compare')
+    dual=enhanced and profile==pf.MAXIMUM
+    if dual:engine='large-v3'
+    model=None
+    loaded=None
+    def load(name):
+        nonlocal model,loaded
+        if loaded==name:return model
+        model=None
+        loaded=None
+        gc.collect()
+        log(f'Loading {name} | {device} {mode} | audio track {track+1}')
+        try:model=WhisperModel(name,device=device,compute_type=mode,local_files_only=True)
+        except Exception as exc:
+            prep='Prepare Kotoba.cmd' if name==pf.KOTOBA else 'Prepare Models.cmd'
+            raise RuntimeError(f'Cannot load {name}. Check the driver and model cache. Run {prep} online if missing. {exc}') from exc
+        loaded=name
+        return model
     for movie,outputs in missing:
         src=outputs[0][1]
         t0=time.monotonic()
@@ -148,11 +180,32 @@ def transcribe(missing,track,seconds,engine,settings,log):
                 def record(event,a,b,detail=None):
                     file.write(json.dumps(dict(event=event,start=stamp(a),end=stamp(b),detail=detail),ensure_ascii=False,default=float)+'\n')
                 offset=settings['start']*1000
-                audio=decode(imageio_ffmpeg.get_ffmpeg_exe(),movie,track,seconds,settings['start'])
+                audio=decode(imageio_ffmpeg.get_ffmpeg_exe(),movie,track,seconds,settings['start'],normalize=enhanced)
                 end=offset+len(audio)//16
                 record('source',offset,end,dict(path=str(movie),engine=engine,track=track+1,**settings))
                 log(f'{stamp(offset)} to {stamp(end)} | {settings}')
-                rows,added=analyze(audio,model,offset,settings['level'],settings['bypass'],settings['recover'],settings['gap'],record,log)
+                def audit(event,a,b,detail=None):
+                    # Keep only final accepted events in the provenance index.
+                    record('pass '+event,a,b,detail)
+                args=(offset,settings['level'],settings['bypass'],settings['recover'],settings['gap'])
+                rows,added=analyze(audio,load(engine),*args,audit if enhanced else record,log,enhanced)
+                if enhanced:
+                    for r in added:r['extra']=True
+                    if dual:
+                        work=pf.plan(rows,offset,end,settings.get('adaptive',False),settings['recover'],settings['gap'])
+                        log(f'Kotoba | {len(work)} windows | {sum(b-a for a,b in work)/1000:.1f}s selected')
+                        if work:
+                            def audit2(event,a,b,detail=None):record('Kotoba '+event,a,b,detail)
+                            other,_=analyze(audio,load(pf.KOTOBA),*args,audit2,log,True,work)
+                            rows,counts=pf.reconcile(rows,other,record)
+                            record('Kotoba summary',offset,end,counts)
+                            log('Kotoba reconciliation | '+str(counts))
+                    added=[r for r in rows if r.get('extra')]
+                    for r in rows:
+                        a,b=pf.interval(r)
+                        record('recovery candidate' if r.get('extra') else 'primary candidate',a,b,r)
+                        record('recovered' if r.get('extra') else 'primary accepted',a,b,r['text'])
+                pf.coverage(rows,offset,end,record,log)
                 del audio
                 if added and (settings.get('save_ja',False) or settings.get('compare') or settings.get('only')):
                     recovered=base.with_suffix('.recovered.ja.srt')

@@ -1,8 +1,54 @@
-EvelK Local Subtitles 1.6.3 | Windows x64
+EvelK Local Subtitles 1.7 | Windows x64
+
+PROCESSING PROFILES
+Extract to a new folder. Run Start.cmd and choose Processing profile
+above the tabs. Run locally saves the selection for the next session.
+Normal previews and batches share that choice. Check the saved range.
+Select Standard to resume an unfinished v1.6.3 job with matching settings.
+A different profile reserves a separate output if a previous file exists.
+
+Standard uses the v1.6.3 single-model recognition and translation settings.
+Enhanced uses the selected speech model, dynamic normalization, extra
+sensitivity and a quiet-window pass. Leave Rescan long gaps enabled.
+The primary sensitivity is boosted by 8 points up to 100. Recovery scans
+gaps of 5 seconds or more, or your selected threshold if shorter.
+Normalization affects only the audio used for recognition.
+
+Maximum Accuracy is the initial default. It needs both Large-v3 and
+Kotoba-Whisper v2.0 for new MP4 recognition. Run Prepare Models.cmd for
+the base models and Prepare Kotoba.cmd once online if Kotoba is missing.
+Recognition runs in sequence, then Qwen translates the merged transcript.
+Kotoba normally checks the full selected range. Under Preview & input,
+check Limit Kotoba to gaps and suspect speech for a faster targeted pass.
+It uses transcript gaps when recovery is enabled, questionable scores,
+repeated lines and recovered speech. It runs before translation. Later
+[unclear] lines still get the separate text-based recovery pass.
+If Kotoba is unavailable, choose Enhanced with Large-v3 instead.
+
+The app screens Kotoba additions for confidence, timing, repetition and
+overlap. It replaces a weak primary reading only for a strong, closely
+aligned alternative. Model scores are estimates. Check recovered dialogue
+against the audio. Noise may become more noticeable after normalization.
+Open local reports for the longest gaps, recognition totals and Kotoba
+decisions. The Speech JSONL logs include all transcript gaps of at least
+5 seconds. Quiet gaps do not necessarily mean speech was missed.
+
+Enhanced and Maximum Accuracy use more surrounding lines and check for
+possible phonetic Japanese. Maximum Accuracy adds targeted checks on
+names and speaker direction when Recheck uncertain and fast lines is on.
+Japanese SRT input uses only the text features. Diagnostic comparisons
+use Standard processing to keep the model tests separate. The existing
+English SRT tools, embedding and hardcoding settings work as before.
+
+TESTING QUIET DIALOGUE
+Use the 75 to 93 minute preset for SGKI-067. Select External SRT and
+run one profile at a time against the same MP4. Compare at 01:18:08
+and 01:29:34. Check that quiet lines are supported by the audio.
+Press Full movie before starting your next overnight batch.
 
 TRANSLATION AND RECOVERY
 Extract into a new folder and launch Start.cmd with Ollama running.
-No new models or packages are required for an existing 1.6.2 setup.
+Standard and Enhanced can reuse a local v1.6 installation.
 Check the output mode, range and name hints before starting.
 
 New translations use up to ten cues per draft request and four per

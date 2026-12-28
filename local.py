@@ -2,6 +2,7 @@
 import os, sys, json, re, time, hashlib, traceback, textwrap, datetime, http.client
 from pathlib import Path
 import quality as qc
+import profiles as pf
 import hardsub, recovery as rescue
 from subtitles import save, stamp, clean
 from detection import clock, transcribe, threshold
@@ -53,7 +54,7 @@ SYSTEM="""You translate Japanese dialogue into natural concise English subtitles
 SYSTEM+=" Japanese speakers may refer to themselves as Mom or Dad. Resolve roles from surrounding turns. Translate common gestures and implied subjects naturally. Keep Japanese names consistent, never anglicize them. Follow supplied name spellings. Earlier matching Japanese terms are examples for name consistency, not translations to copy. Ignore incorrect earlier examples. Preserve who did what. Avoid literal nonsense or web outros from faulty audio."
 SYSTEM+=" Use preceding questions and following replies to resolve pronouns. In family dialogue, check who is speaking to whom before translating kinship terms. Interpret gestures from context, e.g. 万歳 when dressing means arms up. Use the full sentence across adjacent cues without repeating its translation. If source wording is implausible do not silently invent missing details. Flag uncertainty."
 SYSTEM+=" Speak in everyday English. Use brief replies, contractions and the correct direction of address. Keep turns short enough for the stated seconds, never changing the meaning. Preserve doubt, questions and negation. A mother referring to herself as お母さん in direct speech often means I. Do not add a speaker label."
-def request(rows,ids,previous,names,review,meta,simple=False):
+def request(rows,ids,previous,names,review,meta,simple=False,profile=pf.STANDARD):
     if simple and len(ids)!=1:raise ValueError('Single caption required')
     fields={}
     for i in ids:
@@ -65,8 +66,10 @@ def request(rows,ids,previous,names,review,meta,simple=False):
     schema={'type':'object','properties':fields,'required':list(fields),'additionalProperties':False}
     context=[]
     radius=4 if review else 2
+    if profile!=pf.STANDARD:radius=5 if profile==pf.ENHANCED else 7
     for i in sorted({n for k in ids for n in range(max(1,k-radius-1),min(len(rows),k+radius)+1)}):
         a,b,t=rows[i-1]
+        if profile!=pf.STANDARD and not any(max(a-rows[k-1][1],rows[k-1][0]-b)<=12000 for k in ids):continue
         context.append(dict(id=i,ja=t,recognition=meta.get(a,{}),start=round(a/1000,2),seconds=round((b-a)/1000,2),prior=previous.get(str(i),{}).get('en','')))
     # Carry matching names across distant scenes, without supplying the whole script.
     terms=set(re.findall(r'[ァ-ヺー]{2,}|[一-鿿]{2,}(?=さん|くん|君|ちゃん|先生)', ' '.join(rows[k-1][2] for k in ids)))
@@ -91,6 +94,8 @@ def request(rows,ids,previous,names,review,meta,simple=False):
             dict(role='user',content=json.dumps(dict(id=i,target=rows[i-1][2],
                 before=rows[i-2][2] if i>1 else '',after=rows[i][2] if i<len(rows) else '',
                 names={k:v for k,v in names.items() if k in rows[i-1][2]}),ensure_ascii=False))]
+    if profile!=pf.STANDARD:
+        body['messages'][0]['content']+=' Resolve speaker direction from nearby questions and responses. Preserve who asks whom to do what. Translate greetings idiomatically. Use natural English. Keep credits, brands and personal names consistent. Translate Japanese expressions instead of spelling their sounds in Latin letters. Do not supply missing speech.'
     response=api('chat',body)
     if response.get('done_reason')=='length':raise ValueError('Translation token limit')
     data=json.loads(response['message']['content'])
@@ -126,7 +131,7 @@ def revise(src,changes):
 
 import threading, contextlib, collections, gc
 from embed import mux
-KOTOBA='kotoba-tech/kotoba-whisper-v2.0-faster'
+KOTOBA=pf.KOTOBA
 JP=r'[ぁ-ヿ一-鿿]'
 NOISE=r'[ぁあぅうぇえぉおんはふっッァアウゥハンー〜～…、。!?！？\s]+'
 def sound(t):
@@ -184,8 +189,9 @@ def gpu(log):
 def problems(t):
     return '[unclear]' in t.lower() or re.search(JP+'|[А-Яа-я가-힣�]',t) or re.search(r'(?i)thank(s| you) for watching|like and subscribe',t)
 
-def translate(rows,risk,checkpoint,log,names,second,meta,recheck,auto,metrics=None):
+def translate(rows,risk,checkpoint,log,names,second,meta,recheck,auto,metrics=None,profile=pf.STANDARD):
     key=hashlib.sha256((MODEL+SYSTEM+str(names)+srt(rows)+str((second,recheck,auto))).encode()).hexdigest()
+    if profile!=pf.STANDARD:key+=profile
     state=dict(key=key,done={},checked=[])
     if checkpoint.exists():
         state=json.loads(checkpoint.read_text(encoding='utf8'))
@@ -203,7 +209,7 @@ def translate(rows,risk,checkpoint,log,names,second,meta,recheck,auto,metrics=No
         part.replace(checkpoint)
     def attempt(ids,review,simple=False):
         try:
-            return request(rows,ids,done,names,review,meta,simple)
+            return request(rows,ids,done,names,review,meta,simple,profile)
         except RuntimeError as exc:
             if 'token repeat limit' not in str(exc).lower():raise
             reason='token repeat limit'
@@ -259,7 +265,9 @@ def translate(rows,risk,checkpoint,log,names,second,meta,recheck,auto,metrics=No
         elif stage=='uncertain':
             if not second:continue
             todo=[i for i,(a,b,t) in enumerate(rows,1) if i not in state['checked'] and
-                  (i in risk or done[str(i)]['unsure'] or problems(done[str(i)]['en'])
+                  ((profile!=pf.STANDARD and (pf.phonetic(done[str(i)]['en']) or meta.get(a,{}).get('conflict') or
+                    (profile==pf.MAXIMUM and (re.search(r'お願い|くれま|もらっ|ください|ですか|さん|[A-Z]{2,}',t) or qc.weak(meta.get(a,{}))))))
+                  or i in risk or done[str(i)]['unsure'] or problems(done[str(i)]['en'])
                   or len(done[str(i)]['en'])>max(15,21*(b-a)/1000))]
         else:todo=[i for i in range(1,len(rows)+1) if str(i) not in done]
         if review:
@@ -307,7 +315,7 @@ def translate(rows,risk,checkpoint,log,names,second,meta,recheck,auto,metrics=No
     if metrics is not None:metrics.update(rescue.report(state))
     return done,names,len(recovered.intersection(state['checked']))
 
-def assemble(rows,done,risk,log,meta,names,adjust,limit):
+def assemble(rows,done,risk,log,meta,names,adjust,limit,profile=pf.STANDARD):
     out=[];flags=[];stats=collections.Counter()
     for i,(a,b,ja) in enumerate(rows,1):
         item=done[str(i)]
@@ -330,6 +338,9 @@ def assemble(rows,done,risk,log,meta,names,adjust,limit):
         reasons=[]
         if item.get('retry') and item['retry']!='smaller batch':reasons.append(item['retry'])
         if t=='[unclear]' and 'unresolved translation' not in reasons:reasons.append('unresolved translation')
+        if info.get('kotoba'):reasons.append('Kotoba reconciliation')
+        if info.get('conflict'):reasons.append('speech models disagree')
+        if profile!=pf.STANDARD and pf.phonetic(t):reasons.append('possible phonetic Japanese')
         if item.get('artifact'):reasons.append('possible false caption')
         if info.get('origin')=='recovery':
             stats['recovered in English']+=1
@@ -391,7 +402,10 @@ def compare(paths,seconds,settings,track,engine,log):
 
 def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names,embed,japanese,default):
     start=settings['start']
+    profile=settings.get('profile',pf.STANDARD)
+    if profile not in pf.PROFILES:raise ValueError('Unknown speech profile')
     if settings.get('compare'):return compare(paths,seconds,settings,track,engine,log)
+    if profile==pf.MAXIMUM:engine='large-v3'
     if not settings['only']:ready()
     pending=[];seen=set();temporary=set()
     keep=settings['only'] or settings.get('save_ja',False)
@@ -405,7 +419,10 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
             stem=p.stem if movie else re.sub(r'\.v1[0-4]\.(?:large|kotoba)\.a[0-9]+\.(?:v[0-9]+|raw)(?:\.r[0-9]+)?$','',base(p))
             root=p.parent/(stem+tag)
             opts=[seconds,track,engine,dialogue,second,names,export]
-            prefix=qc.output_stem(p,root,{k:v for k,v in settings.items() if k not in ('open','only','save_ja','mkv','burn')},opts,keep or not movie)
+            if profile!=pf.STANDARD:
+                variant='enhanced' if profile==pf.ENHANCED else ('max-targeted' if settings.get('adaptive') and movie else 'max')
+                opts.append(variant)
+            prefix=qc.output_stem(p,root,{k:v for k,v in settings.items() if k not in ('open','only','save_ja','mkv','burn','profile','adaptive')},opts,keep or not movie)
             src=Path(prefix+'.ja.srt') if movie else p
             # v1.5 kept transcripts beside the source. Only reuse a matching
             # job's transcript when its translation checkpoint is still present.
@@ -425,6 +442,10 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
             results.append(dict(name=p.name,status='FAILED',detail=str(exc),events=[]))
     missing=[(p,[('ja',src)]) for p,src,out,*_ in pending if not src.exists() and (keep or need_embed or not out.exists()) and p.suffix.lower()=='.mp4']
     if missing:
+        if profile==pf.MAXIMUM:
+            from faster_whisper.utils import download_model
+            try:download_model(KOTOBA,local_files_only=True)
+            except Exception as exc:raise RuntimeError('Maximum Accuracy needs Kotoba. Run Prepare Kotoba.cmd once online, or select Enhanced with Large-v3.') from exc
         with status('Stage 1 | Japanese transcription | '+engine,log):
             transcribe(missing,track,seconds,engine,settings,log)
         gc.collect()
@@ -460,17 +481,17 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
                     gpu(log)
                 with status('Stage 3 | Local translation and quality checks',log):
                     metrics={}
-                    done,glossary_used,reviewed=translate(rows,risk,checkpoint,log,names,second,meta,settings.get('recheck',True),settings.get('auto',True),metrics)
+                    done,glossary_used,reviewed=translate(rows,risk,checkpoint,log,names,second,meta,settings.get('recheck',True),settings.get('auto',True),metrics,profile)
                 job['metrics']=metrics
                 for idx,(a,b,t) in enumerate(rows,1):
                     item=done[str(idx)]
                     action=item.get('retry')
                     if action:job['events'].append((action,stamp(a)))
-                en,flags,stats=assemble(rows,done,risk,log,meta,glossary_used,settings.get('adjust',True),hi)
+                en,flags,stats=assemble(rows,done,risk,log,meta,glossary_used,settings.get('adjust',True),hi,profile)
                 if not en:
                     job['detail']='No usable English cues after filtering.';log(job['detail']);continue
                 counts=collections.Counter(reason for flag in flags for reason in flag['reason'])
-                summary=dict(source=str(p),retry_stats=metrics,japanese=total,filtered_before_translation=total-len(rows),
+                summary=dict(source=str(p),profile=profile,retry_stats=metrics,japanese=total,filtered_before_translation=total-len(rows),
                     recovered_reviewed=reviewed,english=len(en),flagged=len(flags),reasons=dict(counts),
                     observations=stats,recovery_source=sum(x.get('origin')=='recovery' for x in recognition.values()),translation_stage_seconds=round(time.monotonic()-jobstart,1))
                 summary['output']=str(out)
@@ -511,7 +532,7 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
 def main():
     import tkinter as tk
     from tkinter import ttk,filedialog,messagebox
-    root=tk.Tk();root.title('EvelK  /  Local Subtitles 1.6.3')
+    root=tk.Tk();root.title('EvelK  /  Local Subtitles 1.7')
     prefs=Path(os.environ['LOCALAPPDATA'])/'EvelK'/'subtitles16.json'
     prefs.parent.mkdir(parents=True,exist_ok=True)
     root.configure(bg='#12293b')
@@ -530,7 +551,14 @@ def main():
     outputrow=ttk.Frame(f);outputrow.pack(fill='x',pady=(8,0))
     ttk.Label(outputrow,text='Translation output').pack(side='left')
     ttk.Combobox(outputrow,textvariable=mode,values=outputs,state='readonly',width=23).pack(side='right')
-    tabs=ttk.Notebook(f);tabs.pack(pady=12,fill='x')
+    profile=tk.StringVar(value=pf.MAXIMUM)
+    profilebar=ttk.Frame(f);profilebar.pack(fill='x',pady=(6,0))
+    ttk.Label(profilebar,text='Processing profile').pack(side='left')
+    picker=ttk.Combobox(profilebar,textvariable=profile,values=pf.PROFILES,state='readonly',width=23)
+    picker.pack(side='right')
+    hint=tk.StringVar()
+    ttk.Label(f,textvariable=hint,foreground='#006D68').pack(anchor='w',pady=(4,0))
+    tabs=ttk.Notebook(f);tabs.pack(pady=7,fill='x')
     setup,detect,quality,media,hard=[ttk.Frame(tabs,padding=12) for _ in range(5)]
     for tab,name in zip((setup,detect,quality,media,hard),('Preview & input','Speech','Quality','Embedding','Hardcode')):tabs.add(tab,text=name)
     mode.trace_add('write',lambda *_:tabs.select({outputs[1]:media,outputs[2]:hard}.get(mode.get(),setup)))
@@ -544,24 +572,35 @@ def main():
     offset=field(setup,'Start  •  minutes, mm:ss or hh:mm:ss','0')
     minutes=field(setup,'Duration  •  same formats, 0 = to end','0')
     presets=ttk.Frame(setup);presets.pack(fill='x',pady=(0,6))
-    for label,a,b in [('11:00 – 13:00','11:00','2:00'),('Full movie','0','0')]:
+    for label,a,b in [('11:00 – 13:00','11:00','2:00'),('75 – 93 min','1:15:00','18:00'),('Full movie','0','0')]:
         ttk.Button(presets,text=label,command=lambda a=a,b=b:(offset.set(a),minutes.set(b))).pack(side='left',fill='x',expand=True)
     track=field(setup,'Japanese audio track (MP4 only)','1')
     ttk.Label(setup,text='Speech model (MP4 only)').pack(anchor='w')
     model=ttk.Combobox(setup,state='readonly',values=['Whisper Large-v3','Kotoba-Whisper v2.0 (Japanese)'])
     model.current(0);model.pack(fill='x',pady=4)
-    ttk.Label(setup,text='Selections are saved on Run. Check the range before starting.').pack(anchor='w')
+    adaptive=tk.BooleanVar(value=False)
+    targeted=ttk.Checkbutton(setup,text='Limit Kotoba to gaps and suspect speech (Maximum only)',variable=adaptive)
+    targeted.pack(anchor='w')
+    def refresh_profile(*_):
+        dual=profile.get()==pf.MAXIMUM
+        model.configure(state='disabled' if dual else 'readonly')
+        targeted.configure(state='normal' if dual else 'disabled')
+        hint.set({pf.STANDARD:'Original v1.6.3 workflow with one speech model.',
+                  pf.ENHANCED:'One model, normalized audio and extra quiet speech checks.',
+                  pf.MAXIMUM:'Large-v3 + Kotoba. Run Prepare Kotoba.cmd once before use.'}.get(profile.get(),'Choose a profile.'))
+    profile.trace_add('write',refresh_profile)
+    refresh_profile()
     level=tk.IntVar(value=70)
     ttk.Label(detect,text='Sensitivity   •   50 standard   /   70 sensitive').pack(anchor='w')
     tk.Scale(detect,from_=0,to=100,orient='horizontal',variable=level).pack(fill='x')
     bypass=option(detect,'Bypass Silero VAD (send all audio to Whisper)')
     recovery=option(detect,'Rescan long gaps without VAD',True)
-    gap=field(detect,'Minimum gap in seconds (3–600)','20')
+    gap=field(detect,'Gap in seconds (3–600, capped at 5 outside Standard)','20')
     only=option(detect,'Japanese transcript only (no Ollama or embedding)')
     ttk.Label(detect,text='Diagnostic comparison (MP4 only, Japanese reports)').pack(anchor='w')
     comparison=ttk.Combobox(detect,state='readonly',values=['Off — use settings above','Silero + recovery vs bypass only','Large-v3 vs Kotoba (both must be installed)'])
     comparison.current(0);comparison.pack(fill='x')
-    ttk.Label(detect,text='Comparison overrides translation and embedding.').pack(anchor='w')
+    ttk.Label(detect,text='Diagnostics use Standard and the selected speech model.').pack(anchor='w')
     def breakfast():
         offset.set('11:00');minutes.set('2:00');model.current(0)
         level.set(70);gap.set('20');comparison.current(1);tabs.select(detect)
@@ -628,7 +667,7 @@ def main():
     tools.pack(fill='x')
     use_track=option(tools,'Read embedded English from the MP4 (skip SRT picker)')
     ttk.Label(tools,text='Preview uses Start and Duration from Preview & input.\nZero defaults to the first caption and 15 seconds.').pack(anchor='w')
-    fields=dict(mkv=mkv,save_ja=save_ja,recheck=recheck,auto=auto,adjust=adjust,open=openfolder,offset=offset,duration=minutes,track=track,level=level,bypass=bypass,
+    fields=dict(profile=profile,adaptive=adaptive,mkv=mkv,save_ja=save_ja,recheck=recheck,auto=auto,adjust=adjust,open=openfolder,offset=offset,duration=minutes,track=track,level=level,bypass=bypass,
         recover=recovery,gap=gap,only=only,second=second,dialogue=dialogue,export=export,
         names=names,output=mode,**stylevars,japanese=japanese,default=default)
     defaults={k:v.get() for k,v in fields.items()}
@@ -637,6 +676,7 @@ def main():
         for key,v in fields.items():
             item=values.get(key,defaults[key])
             v.set(item if type(item)==type(defaults[key]) else defaults[key])
+        if profile.get() not in pf.PROFILES:profile.set(pf.MAXIMUM)
         model.current(1 if values.get('kotoba') else 0)
         comparison.current(0)
     def persist():
@@ -728,12 +768,15 @@ def main():
                 burn=burn_style()
             settings=dict(burn=burn,mkv=mkv.get(),save_ja=save_ja.get(),recheck=recheck.get(),auto=auto.get(),adjust=adjust.get(),open=openfolder.get(),start=clock(offset.get()),level=level.get(),bypass=bypass.get(),
                           recover=recovery.get(),gap=int(gap.get()),only=only.get(),compare=comparison.current())
+            if not comparison.current():
+                settings['profile']=profile.get()
+                if profile.get()==pf.MAXIMUM:settings['adaptive']=adaptive.get()
             if not 3<=settings['gap']<=600:raise ValueError('Minimum gap must be 3 to 600 seconds.')
             if (settings['only'] or settings['compare']) and any(p.suffix.lower()!='.mp4' for p in paths):
                 raise ValueError('For SRT input, turn off Japanese-only and diagnostic comparison under Speech.')
             index=int(track.get())
             if not 1<=index<=99 or not paths:raise ValueError('Choose input files and an audio track from 1 to 99.')
-            config.extend([seconds,settings,index-1,export.get(),KOTOBA if model.current() else 'large-v3',dialogue.get(),second.get(),glossary(names.get()),mode.get()==outputs[1],japanese.get(),default.get()])
+            config.extend([seconds,settings,index-1,export.get(),KOTOBA if model.current() and profile.get()!=pf.MAXIMUM else 'large-v3',dialogue.get(),second.get(),glossary(names.get()),mode.get()==outputs[1],japanese.get(),default.get()])
         except (ValueError,OverflowError) as exc:messagebox.showerror('Check settings',str(exc));return
         persist()
         root.destroy()
@@ -766,7 +809,7 @@ def main():
                     dest=mux(*manual,log=log,mkv=manual_format[0])
                     if manual_open[0]:os.startfile(str(dest.parent))
                 else:
-                    log(f'Local Subtitles 1.6.3 | Start {config[1]["start"]}s | Duration {config[0] or "to end"} | {config[1]}')
+                    log(f'Local Subtitles 1.7 | Start {config[1]["start"]}s | Duration {config[0] or "to end"} | {config[1]}')
                     folder_result=execute(paths,*config[:4],log,*config[4:])
                     if config[1]['open']:
                         for directory in ([folder_result] if folder_result else dict.fromkeys(p.parent.absolute() for p in paths)):
