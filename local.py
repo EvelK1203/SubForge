@@ -210,15 +210,44 @@ def gpu(log):
 def problems(t):
     return '[unclear]' in t.lower() or re.search(JP+'|[А-Яа-я가-힣�]',t) or re.search(r'(?i)thank(s| you) for watching|like and subscribe',t)
 
+def shared_names(rows,manual,log):
+    key=qc.signature([rows,manual])
+    path=qc.reports().parent/'Glossary182'/(key+'.json')
+    try:
+        saved=json.loads(path.read_text(encoding='utf8'))
+        if isinstance(saved,dict) and all(isinstance(k,str) and isinstance(v,str) for k,v in saved.items()):
+            saved.update(manual)
+            log('Shared name glossary hit | '+key[:12])
+            log('Name glossary: '+json.dumps(saved,ensure_ascii=False))
+            return saved
+    except (OSError,ValueError):pass
+    messages=[]
+    inferred=qc.infer(rows,manual,api,MODEL,messages.append)
+    # Restrict automatic hints to names with Japanese honorific evidence.
+    names={k:v for k,v in inferred.items() if any(re.search(re.escape(k)+'(?:さん|くん|君|ちゃん|先生)',t) for _,_,t in rows)}
+    names.update(manual)
+    if any(m.startswith('Name scan unavailable') for m in messages):
+        log(messages[0])
+    else:
+        try:
+            lc.write(path,names)
+            log('Shared name glossary saved | '+key[:12])
+        except OSError as exc:log('Glossary cache unavailable | '+str(exc))
+    log('Name glossary: '+json.dumps(names,ensure_ascii=False))
+    return names
+
 def translate(rows,risk,checkpoint,log,names,second,meta,recheck,auto,metrics=None,profile=pf.STANDARD,dual=False):
     locks=dict(names) if profile==pf.ULTIMATE else {}
     dual=dual and profile==pf.ULTIMATE
     key=hashlib.sha256((MODEL+SYSTEM+str(names)+srt(rows)+str((second,recheck,auto))).encode()).hexdigest()
-    if profile!=pf.STANDARD:key+=profile+('-175' if profile==pf.MAXIMUM else ('-181-dual' if dual else '-181') if profile==pf.ULTIMATE else '')
+    if profile!=pf.STANDARD:key+=profile+('-175' if profile==pf.MAXIMUM else ('-182-dual' if dual else '-182') if profile==pf.ULTIMATE else '')
     state=cp.load(checkpoint,key,len(rows),log)
     log('Local checkpoint '+str(cp.slots(checkpoint)[0]))
     if 'glossary' not in state:
-        state['glossary']=qc.infer(rows,names,api,MODEL,log) if auto else names
+        if auto and profile==pf.ULTIMATE:
+            state['glossary']=shared_names(rows,names,log)
+        else:
+            state['glossary']=qc.infer(rows,names,api,MODEL,log) if auto else names
     names=state['glossary']
     if locks:names.update(locks)
     done=state['done']
@@ -338,24 +367,28 @@ def translate(rows,risk,checkpoint,log,names,second,meta,recheck,auto,metrics=No
         log(f'{stamp(a)} | cue {i} | {item["retry"]} | {outcome} | {pos}/{len(pending)}')
         save_progress()
     if profile==pf.ULTIMATE:
+        # Manual spellings override automatic full-name suggestions.
+        hints={k:v for k,v in names.items() if len(v.split())>=2 and not any(m in k or k in m for m in locks)}
+        checks={**hints,**locks}
         if 'locks_checked' not in state:
-            # Re-ask only for missing explicit names. Never insert a name at an arbitrary location.
+            # Re-ask for missing full names and explicit names. Never insert a name at an arbitrary location.
             for i,(a,b,t) in enumerate(rows,1):
                 k=str(i)
-                if not editorial.missing(t,done[k]['en'],locks):continue
-                log(f'Checking confirmed name | {i}')
+                if not editorial.missing(t,done[k]['en'],checks):continue
+                log(f'Checking name spelling | {i}')
                 attempt2=attempt([i],True)
                 if attempt2:
                     fixed=attempt2[k]
-                    if not (editorial.missing(t,fixed['en'],locks) or problems(fixed['en']) or fixed.get('artifact') or editorial.polarity(t,fixed['en'])):
+                    if not (editorial.missing(t,fixed['en'],checks) or problems(fixed['en']) or fixed.get('artifact') or editorial.polarity(t,fixed['en'])):
                         done[k]=fixed
             state['locks_checked']=True
             save_progress()
         if dual:
-            opinion.run(rows,risk,meta,locks,state,api,save_progress,log,metrics)
+            opinion.run(rows,risk,meta,checks,state,api,save_progress,log,metrics)
         for i,(_,_,t) in enumerate(rows,1):
             item=done[str(i)]
             if editorial.missing(t,item['en'],locks):item['missing_lock']=True
+            elif editorial.missing(t,item['en'],checks):item.update(unsure=True,missing_hint=True)
     if metrics is not None:metrics.update(rescue.report(state))
     return done,names,len(recovered.intersection(state['checked']))
 
@@ -389,6 +422,7 @@ def assemble(rows,done,risk,log,meta,names,adjust,limit,profile=pf.STANDARD):
         if info.get('evidence') in ('split confirmation','enhanced confirmation'):reasons.append(info['evidence'])
         if profile==pf.ULTIMATE:
             if item.get('missing_lock'):reasons.append('check locked name')
+            if item.get('missing_hint'):reasons.append('check inferred name')
             if editorial.turns(ja) and not turns:reasons.append('possible speaker change')
             if turns:stats['two speaker cues']+=1
             if 'dual' in item:
@@ -498,7 +532,7 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
             opts=[seconds,track,engine,dialogue,second,names,export]
             if profile!=pf.STANDARD:
                 variant='enhanced' if profile==pf.ENHANCED else ('max-targeted' if settings.get('adaptive') and movie else 'max')
-                opts.append('ultimate-181' if profile==pf.ULTIMATE else variant+('-175' if profile==pf.MAXIMUM else ''))
+                opts.append('ultimate-182' if profile==pf.ULTIMATE else variant+('-175' if profile==pf.MAXIMUM else ''))
             prefix=qc.output_stem(p,root,{k:v for k,v in settings.items() if k not in ('open','only','save_ja','mkv','burn','profile','adaptive','cache','fresh')},opts,keep or not movie)
             src=Path(prefix+'.ja.srt') if movie else p
             # v1.5 kept transcripts beside the source. Only reuse a matching
@@ -655,7 +689,7 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
 def main():
     import tkinter as tk
     from tkinter import ttk,filedialog,messagebox
-    root=tk.Tk();root.title('EvelK  /  Local Subtitles 1.8.1')
+    root=tk.Tk();root.title('EvelK  /  Local Subtitles 1.8.2')
     prefs=Path(os.environ['LOCALAPPDATA'])/'EvelK'/'subtitles16.json'
     prefs.parent.mkdir(parents=True,exist_ok=True)
     root.configure(bg='#12293b')
@@ -997,7 +1031,7 @@ def main():
                     dest=mux(*manual,log=log,mkv=manual_format[0])
                     if manual_open[0]:os.startfile(str(dest.parent))
                 else:
-                    log(f'Local Subtitles 1.8.1 | Start {config[1]["start"]}s | Duration {config[0] or "to end"} | {config[1]}')
+                    log(f'Local Subtitles 1.8.2 | Start {config[1]["start"]}s | Duration {config[0] or "to end"} | {config[1]}')
                     if not config[1].get('compare'):
                         remaining=list(paths)
                         lc.queue(remaining,config,log)

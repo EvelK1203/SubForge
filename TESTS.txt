@@ -1,4 +1,4 @@
-1.8.1 | Short cached comparison for SGKI-067
+1.8.2 | Short cached comparison for SGKI-067
 
 Use the original MP4 in the same location and choose External SRT.
 Choose Ultimate Accuracy. Under Preview & input enter Start 43:00 and
@@ -8,7 +8,7 @@ recovery on, AI denoising ON to match the cached 1.8.0 full movie.
 Leave Limit Kotoba off. Keep Japanese-only and diagnostics off.
 Quality: enable Dual review and leave the standard checks enabled.
 Optional confirmed names for this title only:
-小倉優菜=Yuna Ogura;小倉由菜=Yuna Ogura;ゆなちゃん=Yuna;ユナちゃん=Yuna
+上原愛=Uehara Ai;小倉優菜=Yuna Ogura;小倉由菜=Yuna Ogura;ゆなちゃん=Yuna;ユナちゃん=Yuna
 Cache: keep transcripts enabled, select New translation using cached speech
 and verify the primary tag is qwen3:14b. Run locally.
 
@@ -16,6 +16,7 @@ Expect Speech cache hit | full timeline for preview. A hit skips Stage 1
 and produces no new Speech JSONL. If you see a miss, check the exact movie
 path, range, audio track, profile and AI checkbox. A miss starts speech.
 The dual summary shows selections, decisions and elapsed review time.
+Check 44:16 for Uehara Ai and 47:37 through 47:41 for a single Now?
 Look at 45:38 for the question and reply about the rental car, and
 49:40 for the line about 100 cameras. Avoid treating an uncertain line
 as a confirmed correction. Compare against your previous full SRT.

@@ -1,9 +1,25 @@
-EvelK Local Subtitles 1.8.1 | Windows x64
+EvelK Local Subtitles 1.8.2 | Windows x64
 
 Extract all files into a fresh folder and run Start.cmd. Keep the existing
 runtime, model downloads and cache. No new Python packages are required.
-Finish any interrupted Ultimate 1.8.0 job in the old version before switching.
+Finish any interrupted Ultimate job in the old version before switching.
 Speech cache keys are unchanged. Ultimate translation jobs use a new key.
+
+CHANGES IN 1.8.2
+The initial translation still uses scene context. Both dual review passes
+see only the target caption. New text is checked for neighboring dialogue.
+Gemma gets one retry for duplicate, malformed or overlong suggestions.
+Qwen must identify a material correction. A failed check keeps the draft.
+The dual audit counts regenerated suggestions and duplicate blocks.
+
+With automatic names enabled, Ultimate shares the first successful name
+scan across models for identical timed input and confirmed names. Only
+terms with Japanese honorifics become automatic hints. Check inferred full
+names against the audio. Confirmed spellings take priority. To reset shared
+hints, close the app, remove the relevant JSON file in
+%LOCALAPPDATA%\EvelK\Glossary182 and start a new translation.
+The Local report shows the first 12 characters of the glossary filename.
+Disable automatic names for manual spellings only.
 
 ULTIMATE ACCURACY
 Quality > Dual review is optional and starts off. Enabling it selects
@@ -15,8 +31,8 @@ while online. There is no automatic download during translation.
 Qwen translates and performs the enabled ordinary checks. The app selects
 cues with uncertain recognition, difficult wording, possible lost negatives,
 speaker changes, missing confirmed names and other risks. It unloads Qwen
-and asks Gemma for an independent translation of those cues using Japanese
-context. Unclear, low-confidence and malformed alternatives are rejected.
+and asks Gemma for an independent translation of those cues using only the
+target Japanese and matching spellings. Unclear, low-confidence and malformed alternatives are rejected.
 Guard checks also screen changed digits, lost negatives and spelling conflicts.
 Qwen then compares remaining alternatives against the Japanese and makes
 the final choice. Original wording is retained on a failed secondary check.

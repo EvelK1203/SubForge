@@ -28,12 +28,42 @@ def reasons(ja,en,info,item,risk,locks):
     return why
 
 def context(rows,i,locks):
-    l,r=ed.bounds(rows,i)
     a,b,t=rows[i-1]
     return dict(target=t,seconds=round((b-a)/1000,2),
-        before=[v[2] for v in rows[max(l-1,i-4):i-1]],
-        after=[v[2] for v in rows[i:min(i+3,r)]],
-        spellings=ed.required(t,locks),possible_two_speakers=ed.turns(t))
+                spellings=ed.required(t,locks),possible_two_speakers=ed.turns(t))
+
+def norm(text):
+    return ' '.join(re.findall(r"[a-z0-9]+",text.casefold()))
+
+def duplicate(done,i,old,new):
+    # Compare whole turns, sentences and appended phrases. Leave pre-existing
+    # repetitions alone. Never delete an original cue.
+    def pieces(t):
+        return {norm(x) for x in [t]+re.split(r'[|.!?\n]+',t) if norm(x)}
+    added=pieces(new)-pieces(old)
+    for j in (i-1,i+1):
+        other=done.get(str(j),{}).get('en','')
+        if added & pieces(other):return True
+        phrase=norm(other)
+        if phrase and norm(new) in (norm(old)+' '+phrase,phrase+' '+norm(old)):return True
+        if len(phrase.split())>=4 and phrase not in norm(old) and (' '+phrase+' ') in (' '+norm(new)+' '):return True
+    return False
+
+def screen(done,i,ctx,old,new,locks):
+    ja=ctx['target']
+    if duplicate(done,i,old,new):return 'duplicate'
+    if '|' in new and not (ctx['possible_two_speakers'] or '|' in old):return 'format'
+    if ctx['possible_two_speakers'] and '?' in old and '?' not in new:return 'lost question'
+    issue=guard(ja,old,new,locks)
+    if issue:return issue
+    if ja.strip('。！!?？ ')=='はい' and {norm(old),norm(new)} <= {'okay','ok','yes','yeah','yep','sure'}:
+        return 'style'
+    return ''
+
+def clean(text):
+    text=text.strip()
+    if len(text)>1 and (text[0],text[-1]) in [('"','"'),('“','”')]:text=text[1:-1]
+    return ' | '.join(x.strip() for x in re.split(r'[|｜]|\r?\n+',text))
 
 def guard(ja,old,new,locks):
     if not new or len(new)>110 or not re.search('[a-zA-Z]',new) or re.search(r'[\x00-\x1f<>\[\]{}ぁ-ヿ一-鿿�]|-->',new):return 'invalid'
@@ -50,8 +80,8 @@ def guard(ja,old,new,locks):
     if re.sub(r'[^a-z0-9]','',new.lower())==re.sub(r'[^a-z0-9]','',old.lower()) and ('|' in new)==('|' in old) and ('?' in new)==('?' in old):return 'same'
     return ''
 
-PROMPT="""Independently translate only target Japanese into natural English. Preserve the speaker's intent, negation, numbers and questions. Respect explicit spellings. Use surrounding dialogue only for context. Use two short utterances separated by | only for clearly different speakers inside target. No names as labels. Return en and confident. If the Japanese is unreliable, set confident=false. Do not reconstruct missing audio."""
-JUDGE="""Evaluate two English subtitles against the Japanese target. The original is A. Select B only if it clearly corrects a material error in A and preserves every meaningful part of target. Check speaker direction, statements versus questions, negatives, numbers, locked names and any two-speaker split. Never prefer a mere stylistic change. If unsure or if both are wrong set prefer_B=false. Return prefer_B and a very short reason in English."""
+PROMPT="""Independently translate only target Japanese into natural English. Preserve the speaker's intent, negation, numbers and questions. Respect explicit spellings. Never add a reply or continuation. Use one line unless possible_two_speakers is true. Use two short utterances separated by | only for clearly different speakers inside target. No names as labels. Return en and confident. If the Japanese is unreliable, set confident=false. Do not reconstruct missing audio."""
+JUDGE="""Evaluate two English subtitles against the Japanese target. The original is A. Select B only if it clearly corrects a material error in A and preserves every meaningful part of target. Check speaker direction, statements versus questions, negatives, numbers, locked names and any two-speaker split. Never prefer a mere stylistic change. If unsure or if both are wrong set prefer_B=false. Reject any addition unsupported by target. Return prefer_B, a very short reason in English and category from meaning, omission, name, number, polarity, speaker, question, recovery, style, uncertain."""
 
 def run(rows,risk,meta,locks,state,api,save,log,metrics):
     start=time.monotonic()
@@ -75,17 +105,30 @@ def run(rows,risk,meta,locks,state,api,save,log,metrics):
             ctx=context(rows,i,locks)
             try:
                 if judge:
-                    v=recovery.ask(api,name,JUDGE,dict(ctx,A=d['original'],B=d['candidate']),dict(prefer_B='boolean',reason='string'))
+                    v=recovery.ask(api,name,JUDGE,dict(ctx,A=d['original'],B=d['candidate']),dict(prefer_B='boolean',reason='string',category='string'))
                     d['note']=v['reason'][:180]
-                    if v['prefer_B'] and not guard(ctx['target'],d['original'],d['candidate'],locks):
+                    d['category']=v['category'].strip().lower()[:32]
+                    block=screen(done,i,ctx,d['original'],d['candidate'],locks)
+                    if d['category']=='name' and not ed.missing(ctx['target'],d['original'],locks):
+                        block=block or 'unverified name'
+                    if block:d['decision']=block
+                    elif v['prefer_B'] and d['category'] in ('meaning','omission','name','number','polarity','speaker','question','recovery'):
                         done[k].update(en=d['candidate'],unsure=False,artifact=False)
                         if recovery.marker.search(d['original']):done[k]['retry']='dual recovery'
                         d['decision']='changed'
                     else:d['decision']='kept'
                 else:
                     v=recovery.ask(api,name,PROMPT,ctx,dict(en='string',confident='boolean'))
-                    new=v['en'].strip()
-                    issue=guard(ctx['target'],d['original'],new,locks)
+                    new=clean(v['en'])
+                    issue=screen(done,i,ctx,d['original'],new,locks)
+                    if v['confident'] and issue in ('duplicate','format','invalid','length'):
+                        d.update(first_issue=issue,first_candidate=new[:180])
+                        # Regenerate from source instead of blindly cutting off a turn.
+                        retry=PROMPT+' Translate this single caption again, concisely. No commentary or extra dialogue. '
+                        retry+=('At most two turns, each at most 40 characters.' if ctx['possible_two_speakers'] else 'One line only. No bars or line breaks.')
+                        v=recovery.ask(api,name,retry,dict(ctx,limit=84),dict(en='string',confident='boolean'))
+                        new=clean(v['en'])
+                        issue=screen(done,i,ctx,d['original'],new,locks)
                     d['candidate']=new[:180]
                     if not v['confident'] or issue:d['decision']=issue or 'uncertain'
             except (ValueError,TypeError,KeyError,RuntimeError) as exc:
@@ -108,7 +151,7 @@ def run(rows,risk,meta,locks,state,api,save,log,metrics):
         except Exception as exc:log('Reviewer unload warning | '+str(exc))
     save()
     counts=dict(collections.Counter(d['decision'] for d in audit.values()))
-    summary=dict(selected=len(audit),decisions=counts,seconds=round(time.monotonic()-start,1))
+    summary=dict(selected=len(audit),regenerated=sum('first_issue' in d for d in audit.values()),duplicate_blocks=sum('duplicate' in (d.get('first_issue'),d['decision']) for d in audit.values()),decisions=counts,seconds=round(time.monotonic()-start,1))
     if metrics is not None:metrics['dual']=summary
     for k,d in audit.items():done[k]['dual']=d
     for k,d in audit.items():
