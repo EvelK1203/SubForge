@@ -86,11 +86,8 @@ def recheck(movie,track,jobs,meta,log):
 def scene(rows,i):
     l,r=ed.bounds(rows,i)
     nearby=[rows[k-1][2][:100] for k in range(max(l,i-2),min(r,i+2)+1) if k!=i]
-    t=rows[i-1][2]
-    hints=[]
-    if '鬼' in t and '鬼ごっこ' not in t and any('鬼ごっこ' in x and abs(rows[i-1][0]-a)<=300000 for a,b,x in rows):
-        hints.append('Tag is mentioned nearby. In a chase game, 鬼 is the person who is it. Check the local meaning.')
-    if 'マジックミラー' in t:hints.append('マジックミラー normally means one-way mirror or one-way glass.')
+    import readings
+    hints=[k+' means '+v for k,v in readings.terms(rows,i).items()]
     return dict(nearby_for_meaning_only=nearby,word_senses=hints)
 
 if __name__=='__main__':worker(Path(sys.argv[1]))

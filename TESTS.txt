@@ -1,4 +1,4 @@
-1.8.3 | Short cached comparison for SGKI-067
+1.8.4 | Short cached comparison for SGKI-067
 
 Use the original MP4 in the same location and choose External SRT.
 Choose Ultimate Accuracy. Under Preview & input enter Start 43:00 and
@@ -17,6 +17,10 @@ Expect Speech cache hit | full timeline for preview. A hit skips Stage 1
 and produces no new Speech JSONL. If you see a miss, check the exact movie
 path, range, audio track, profile and AI checkbox. A miss starts speech.
 Expect Targeted audio in the Local log even on a speech cache hit.
+Compare Reading entries in the Local report and original_ja against
+translation_ja in review JSON. Check speaker_parts at 45:38. Check for
+a high-priority quantity warning at 48:34. A new audio reading can differ
+between runs. If the number is disputed and reappears, expect [unclear].
 Check which readings agree in the review JSON and look for Focused review.
 At 48:16 check Yuna's name. At 48:34 listen to the source before accepting
 any number. At 49:11 check whether the English fits the game of tag.

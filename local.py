@@ -1,7 +1,7 @@
 """Japanese transcription + offline, contextual translation. No automatic uploads."""
 import os, sys, json, re, time, hashlib, traceback, textwrap, datetime, http.client
 from pathlib import Path
-import quality as qc
+import quality as qc, readings
 import library_cache as lc, editorial, isolation
 import second_opinion as opinion, targeted
 import checkpoints as cp
@@ -78,7 +78,7 @@ def request(rows,ids,previous,names,review,meta,simple=False,profile=pf.STANDARD
         context.append(dict(id=i,ja=t,recognition=meta.get(a,{}),start=round(a/1000,2),seconds=round((b-a)/1000,2),prior=previous.get(str(i),{}).get('en','')))
     if profile==pf.ULTIMATE:
         for c in context:
-            c['recognition']={k:v for k,v in c['recognition'].items() if k!='audio_windows'}
+            c['recognition']={k:v for k,v in c['recognition'].items() if k not in ('audio_windows','original_ja','translation_ja','audio_consensus','reading_decision')}
     # Carry matching names across distant scenes, without supplying the whole script.
     terms=set(re.findall(r'[ァ-ヺー]{2,}|[一-鿿]{2,}(?=さん|くん|君|ちゃん|先生)', ' '.join(rows[k-1][2] for k in ids)))
     examples=[]
@@ -115,7 +115,7 @@ def request(rows,ids,previous,names,review,meta,simple=False,profile=pf.STANDARD
             if re.search('法令',targets):body['messages'][0]['content']+=' Consider the common expression 法令遵守 (obey the law) only if supported by the phrase and situation.'
         body['messages'][0]['content']+=' Resolve speaker direction from nearby questions and responses. Preserve who asks whom to do what. Translate greetings idiomatically. Use natural English. Keep credits, brands and personal names consistent. Translate Japanese expressions instead of spelling their sounds in Latin letters. Do not supply missing speech.'
     if profile==pf.ULTIMATE:
-        body['messages'][0]['content']+=" If audio_consensus is present, it is a second reading of the same time, never additional dialogue. Use it only to resolve a clear mishearing. Flag suspicious counts or objects as unsure. When target contains a supplied name, use its exact English spelling, in the given order. A longer full name wins over an overlapping short name. Check requests like ないで for who is addressing whom. For two clearly distinct speakers within ONE target, preserve both turns as short English phrases separated by |. No labels. Never split a single speaker's repetition."
+        body['messages'][0]['content']+=" Respect scene_terms for each cue. Where speaker_parts is supplied, translate each part into its own short turn in order separated by |, at most 40 characters each. Do not add a reply. If audio is ambiguous preserve only intelligible speech. Flag suspicious counts or objects as unsure. When target contains a supplied name, use its exact English spelling, in the given order. A longer full name wins over an overlapping short name. Check requests like ないで for who is addressing whom. For two clearly distinct speakers within ONE target, preserve both turns as short English phrases separated by |. No labels. Never split a single speaker's repetition."
         if re.search('ビー?ッ?チョビー?ッ?チョ|びー?っ?ちょびー?っ?ちょ',targets):
             body['messages'][0]['content']+=" A repeated bicho sound describing moisture can mean soaking wet. Avoid English sound-alikes."
         body['messages'][0]['content']+=' Use the local exchange to resolve omitted subjects. Explicitly check negatives, who heard what, questions versus statements, and repeated replies. Preserve distinct repetitions. Use sentence case and natural punctuation. Treat potential speech errors as uncertain. Never fill a silence or add context as dialogue.'
@@ -243,7 +243,7 @@ def translate(rows,risk,checkpoint,log,names,second,meta,recheck,auto,metrics=No
     locks=dict(names) if profile==pf.ULTIMATE else {}
     dual=dual and profile==pf.ULTIMATE
     key=hashlib.sha256((MODEL+SYSTEM+str(names)+srt(rows)+str((second,recheck,auto))).encode()).hexdigest()
-    if profile!=pf.STANDARD:key+=profile+('-175' if profile==pf.MAXIMUM else ('-183-dual' if dual else '-183') if profile==pf.ULTIMATE else '')
+    if profile!=pf.STANDARD:key+=profile+('-175' if profile==pf.MAXIMUM else ('-184-dual' if dual else '-184') if profile==pf.ULTIMATE else '')
     state=cp.load(checkpoint,key,len(rows),log)
     log('Local checkpoint '+str(cp.slots(checkpoint)[0]))
     if 'glossary' not in state:
@@ -389,10 +389,17 @@ def translate(rows,risk,checkpoint,log,names,second,meta,recheck,auto,metrics=No
             state['locks_checked']=True
             save_progress()
         opinion.refine(rows,meta,checks,state,api,MODEL,save_progress,log)
+        if metrics is not None:
+            metrics['focused']=dict(collections.Counter(x['decision'] for x in state.get('focused',{}).values()))
+            metrics['audio_readings']=dict(collections.Counter(meta[a]['reading_decision'] for a,_,_ in rows if 'reading_decision' in meta.get(a,{})))
         if dual:
             opinion.run(rows,risk,meta,checks,state,api,save_progress,log,metrics)
-        for i,(_,_,t) in enumerate(rows,1):
+        for i,(a,_,t) in enumerate(rows,1):
             item=done[str(i)]
+            if meta.get(a,{}).get('reading_decision','').startswith('disputed quantity') and readings.numbers(item['en'])-readings.numbers(t):
+                item['unsupported_number']=item['en']
+                item.update(en='[unclear]',unsure=True,retry='unsupported quantity')
+                log(f'Quantity still unsupported | {i} | marked unclear')
             if editorial.missing(t,item['en'],locks):item['missing_lock']=True
             elif editorial.missing(t,item['en'],checks):item.update(unsure=True,missing_hint=True)
     if metrics is not None:metrics.update(rescue.report(state))
@@ -427,6 +434,9 @@ def assemble(rows,done,risk,log,meta,names,adjust,limit,profile=pf.STANDARD):
         if info.get('evidence')=='offset confirmed':reasons.append('offset confirmation')
         if info.get('evidence') in ('split confirmation','enhanced confirmation'):reasons.append(info['evidence'])
         if profile==pf.ULTIMATE:
+            if 'original_ja' in info:reasons.append('audio alternative used')
+            if readings.mismatch(info.get('scene_terms',{}),t):reasons.append('check scene term')
+            if 'original_ja' in info and readings.numbers(t)-readings.numbers(ja):reasons.append('unsupported quantity')
             reasons.extend(x for x in info.get('checks',[]) if x!='possible speaker change')
             if item.get('focused',{}).get('decision')=='changed':reasons.append('focused revision')
             if item.get('focused',{}).get('decision')=='error':reasons.append('focused review incomplete')
@@ -463,6 +473,7 @@ def assemble(rows,done,risk,log,meta,names,adjust,limit,profile=pf.STANDARD):
         out.append((a,b,'\n'.join(lines)))
         if reasons:
             flags.append(dict(id=len(out),ja=ja,en=t,reason=reasons,start=stamp(a),recognition=info))
+            if 'unsupported_number' in item:flags[-1]['rejected_draft']=item['unsupported_number']
             if 'focused' in item:flags[-1]['focused']=item['focused']
             if 'dual' in item:flags[-1]['dual']=item['dual']
     if profile==pf.ULTIMATE:
@@ -542,7 +553,7 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
             opts=[seconds,track,engine,dialogue,second,names,export]
             if profile!=pf.STANDARD:
                 variant='enhanced' if profile==pf.ENHANCED else ('max-targeted' if settings.get('adaptive') and movie else 'max')
-                opts.append('ultimate-183' if profile==pf.ULTIMATE else variant+('-175' if profile==pf.MAXIMUM else ''))
+                opts.append('ultimate-184' if profile==pf.ULTIMATE else variant+('-175' if profile==pf.MAXIMUM else ''))
             prefix=qc.output_stem(p,root,{k:v for k,v in settings.items() if k not in ('open','only','save_ja','mkv','burn','profile','adaptive','cache','fresh')},opts,keep or not movie)
             src=Path(prefix+'.ja.srt') if movie else p
             # v1.5 kept transcripts beside the source. Only reuse a matching
@@ -635,6 +646,7 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
                                 targeted.recheck(p,track,windows,meta,log)
                             except (OSError,ValueError,RuntimeError,KeyError,subprocess.SubprocessError) as exc:
                                 log('Targeted audio unavailable, retaining transcript | '+str(exc)[:240])
+                    rows=readings.prepare(rows,meta,names,log)
                 if rows:
                     with status(f'Stage 2 | Loading {MODEL} into memory',log):
                         api('chat',dict(model=MODEL,messages=[],stream=False,keep_alive='5m',options=dict(num_ctx=8192)))
@@ -653,8 +665,8 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
                 if dual:
                     audit=qc.reports()/('Dual-'+datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f')+'.json')
                     try:
-                        entries=[dict(source_id=i,start=stamp(a),ja=t,final=done[str(i)]['en'],**done[str(i)]['dual']) for i,(a,b,t) in enumerate(rows,1) if 'dual' in done[str(i)]]
-                        lc.write(audit,dict(source=str(p),summary=metrics['dual'],items=entries,focused=[dict(source_id=i,**v['focused']) for i,v in done.items() if 'focused' in v]))
+                        entries=[dict(source_id=i,start=stamp(a),ja=t,evidence=meta.get(a,{}),final=done[str(i)]['en'],**done[str(i)]['dual']) for i,(a,b,t) in enumerate(rows,1) if 'dual' in done[str(i)]]
+                        lc.write(audit,dict(source=str(p),summary=metrics['dual'],items=entries,focused=[dict(source_id=int(i),start=stamp(rows[int(i)-1][0]),**v['focused']) for i,v in done.items() if 'focused' in v]))
                         log('Dual audit | '+str(audit))
                     except OSError as exc:log('Dual audit unavailable | '+str(exc))
                 en,flags,stats=assemble(rows,done,risk,log,meta,glossary_used,settings.get('adjust',True),hi,profile)
@@ -710,7 +722,7 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
 def main():
     import tkinter as tk
     from tkinter import ttk,filedialog,messagebox
-    root=tk.Tk();root.title('EvelK  /  Local Subtitles 1.8.3')
+    root=tk.Tk();root.title('EvelK  /  Local Subtitles 1.8.4')
     prefs=Path(os.environ['LOCALAPPDATA'])/'EvelK'/'subtitles16.json'
     prefs.parent.mkdir(parents=True,exist_ok=True)
     root.configure(bg='#12293b')
@@ -1057,7 +1069,7 @@ def main():
                     dest=mux(*manual,log=log,mkv=manual_format[0])
                     if manual_open[0]:os.startfile(str(dest.parent))
                 else:
-                    log(f'Local Subtitles 1.8.3 | Start {config[1]["start"]}s | Duration {config[0] or "to end"} | {config[1]}')
+                    log(f'Local Subtitles 1.8.4 | Start {config[1]["start"]}s | Duration {config[0] or "to end"} | {config[1]}')
                     if not config[1].get('compare'):
                         remaining=list(paths)
                         lc.queue(remaining,config,log)
