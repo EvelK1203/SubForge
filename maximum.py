@@ -55,12 +55,16 @@ def scan(audio,lo,model,engine,spans,record,counts,pad=1400,quiet=False):
             start,end=(words[0].start,words[-1].end) if words else (seg.start,seg.end)
             u=max(a,a+round(1000*start));v=min(b,a+round(1000*end))
             if v<=u:continue
-            if not x<=(u+v)/2<y:
-                record(engine+' outside core',u,v,seg.text);continue
+            outside=not x<=(u+v)/2<y
+            if outside:
+                record(engine+' outside core',u,v,seg.text)
+                # Enhanced padding can supply evidence, never a standalone line.
+                if engine!='enhanced' or min(abs(v-x),abs(u-y))>1700:continue
             row=dict(start=u/1000,end=v/1000,text=seg.text.strip(),engine=engine,
                 window=a,edge=u-a<=120 or b-v<=120,aligned=bool(words),
                 avg_logprob=seg.avg_logprob,compression_ratio=seg.compression_ratio,
                 no_speech_prob=seg.no_speech_prob)
+            if outside:row['padding']=True
             record(engine+' raw',u,v,row)
             why=excluded(row)
             if why:
@@ -190,22 +194,29 @@ def secondary(audio,offset,load,settings,record,log,left,counts):
         a,b=pf.interval(r)
         # Shift the window without shifting the movie clock.
         x=max(offset,a-2750);y=min(hi,b+1950)
-        if abs(x-r['window'])<450:
+        if abs(x-r['window'])<450 and r['engine']!='enhanced':
             x=max(offset,a-950);y=min(hi,b+3150)
         if abs(x-r['window'])<450 and r['engine']=='Kotoba':return None
         if (x,y) not in cache:
             counts['offset checks']+=1
             cache[x,y]=list(scan(audio,offset,kotoba,'offset',[(x,y)],record,counts,0,True))
+        if r['engine']=='enhanced':
+            return wr.support(r,cache[x,y])
         return confirmation(r,cache[x,y],record)
     result=combine(left,right,confirm,record,counts)
-    if settings['recover']:
+    enabled=settings['recover'] and settings.get('whisper',True)
+    counts['enhanced enabled']=int(enabled)
+    if enabled:
         from detection import silent
         spans=[(a,b) for a,b in silent(map(pf.interval,result),offset,hi) if b-a>=settings['gap']*1000]
         windows=[pair for a,b in spans for pair in wr.grid(a,b,12000) if pair[1]-pair[0]>=500]
         counts['enhanced windows']=len(windows)
         log(f'Enhanced whisper recovery | {len(windows)} windows')
         enhanced=scan(audio,offset,kotoba,'enhanced',windows,record,counts,1700,True)
-        wr.recover(result,left,right,spans,enhanced,confirm,record,counts)
+        offset_rows=[r for batch in cache.values() for r in batch]
+        wr.recover(result,left,right+offset_rows,spans,enhanced,confirm,record,counts)
+    else:
+        log('Enhanced audio recovery | disabled')
     counts['final split confirmations']=sum(r['evidence']=='split confirmation' for r in result)
     counts['final cues']=len(result)
     counts['final single for review']=sum(r['evidence']=='single model for review' for r in result)

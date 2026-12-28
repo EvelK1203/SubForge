@@ -200,7 +200,7 @@ def problems(t):
 
 def translate(rows,risk,checkpoint,log,names,second,meta,recheck,auto,metrics=None,profile=pf.STANDARD):
     key=hashlib.sha256((MODEL+SYSTEM+str(names)+srt(rows)+str((second,recheck,auto))).encode()).hexdigest()
-    if profile!=pf.STANDARD:key+=profile+('-174' if profile==pf.MAXIMUM else '')
+    if profile!=pf.STANDARD:key+=profile+('-175' if profile==pf.MAXIMUM else '')
     state=dict(key=key,done={},checked=[])
     if checkpoint.exists():
         state=json.loads(checkpoint.read_text(encoding='utf8'))
@@ -436,7 +436,7 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
             opts=[seconds,track,engine,dialogue,second,names,export]
             if profile!=pf.STANDARD:
                 variant='enhanced' if profile==pf.ENHANCED else ('max-targeted' if settings.get('adaptive') and movie else 'max')
-                opts.append(variant+('-174' if profile==pf.MAXIMUM else ''))
+                opts.append(variant+('-175' if profile==pf.MAXIMUM else ''))
             prefix=qc.output_stem(p,root,{k:v for k,v in settings.items() if k not in ('open','only','save_ja','mkv','burn','profile','adaptive')},opts,keep or not movie)
             src=Path(prefix+'.ja.srt') if movie else p
             # v1.5 kept transcripts beside the source. Only reuse a matching
@@ -550,7 +550,7 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
 def main():
     import tkinter as tk
     from tkinter import ttk,filedialog,messagebox
-    root=tk.Tk();root.title('EvelK  /  Local Subtitles 1.7.4')
+    root=tk.Tk();root.title('EvelK  /  Local Subtitles 1.7.5')
     prefs=Path(os.environ['LOCALAPPDATA'])/'EvelK'/'subtitles16.json'
     prefs.parent.mkdir(parents=True,exist_ok=True)
     root.configure(bg='#12293b')
@@ -613,6 +613,14 @@ def main():
     tk.Scale(detect,from_=0,to=100,orient='horizontal',variable=level).pack(fill='x')
     bypass=option(detect,'Bypass Silero VAD (send all audio to Whisper)')
     recovery=option(detect,'Rescan long gaps without VAD',True)
+    whisper=tk.BooleanVar(value=True)
+    whisper_box=ttk.Checkbutton(detect,text='Enhanced audio recovery (Maximum only)',variable=whisper)
+    whisper_box.pack(anchor='w',pady=3)
+    def refresh_whisper(*_):
+        enabled=profile.get()==pf.MAXIMUM and recovery.get()
+        whisper_box.configure(state='normal' if enabled else 'disabled')
+    for choice in (profile,recovery):choice.trace_add('write',refresh_whisper)
+    refresh_whisper()
     gap=field(detect,'Gap (3–600 s) • Maximum uses this for whisper recovery','20')
     only=option(detect,'Japanese transcript only (no Ollama or embedding)')
     ttk.Label(detect,text='Diagnostic comparison (MP4 only, Japanese reports)').pack(anchor='w')
@@ -686,7 +694,7 @@ def main():
     use_track=option(tools,'Read embedded English from the MP4 (skip SRT picker)')
     ttk.Label(tools,text='Preview uses Start and Duration from Preview & input.\nZero defaults to the first caption and 15 seconds.').pack(anchor='w')
     fields=dict(profile=profile,adaptive=adaptive,mkv=mkv,save_ja=save_ja,recheck=recheck,auto=auto,adjust=adjust,open=openfolder,offset=offset,duration=minutes,track=track,level=level,bypass=bypass,
-        recover=recovery,gap=gap,only=only,second=second,dialogue=dialogue,export=export,
+        recover=recovery,whisper=whisper,gap=gap,only=only,second=second,dialogue=dialogue,export=export,
         names=names,output=mode,**stylevars,japanese=japanese,default=default)
     defaults={k:v.get() for k,v in fields.items()}
     def restore(values):
@@ -788,7 +796,9 @@ def main():
                           recover=recovery.get(),gap=int(gap.get()),only=only.get(),compare=comparison.current())
             if not comparison.current():
                 settings['profile']=profile.get()
-                if profile.get()==pf.MAXIMUM:settings['adaptive']=adaptive.get()
+                if profile.get()==pf.MAXIMUM:
+                    settings['adaptive']=adaptive.get()
+                    settings['whisper']=recovery.get() and whisper.get()
             if not 3<=settings['gap']<=600:raise ValueError('Minimum gap must be 3 to 600 seconds.')
             if (settings['only'] or settings['compare']) and any(p.suffix.lower()!='.mp4' for p in paths):
                 raise ValueError('For SRT input, turn off Japanese-only and diagnostic comparison under Speech.')
@@ -827,7 +837,7 @@ def main():
                     dest=mux(*manual,log=log,mkv=manual_format[0])
                     if manual_open[0]:os.startfile(str(dest.parent))
                 else:
-                    log(f'Local Subtitles 1.7.4 | Start {config[1]["start"]}s | Duration {config[0] or "to end"} | {config[1]}')
+                    log(f'Local Subtitles 1.7.5 | Start {config[1]["start"]}s | Duration {config[0] or "to end"} | {config[1]}')
                     folder_result=execute(paths,*config[:4],log,*config[4:])
                     if config[1]['open']:
                         for directory in ([folder_result] if folder_result else dict.fromkeys(p.parent.absolute() for p in paths)):

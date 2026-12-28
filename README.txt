@@ -1,4 +1,36 @@
-EvelK Local Subtitles 1.7.4 | Windows x64
+EvelK Local Subtitles 1.7.5 | Windows x64
+
+MAXIMUM ACCURACY 1.7.5
+Extract the entire ZIP to a fresh folder. Keep the vendor folder alongside
+Start.cmd. Run Start.cmd and reuse your installed runtime and cached models.
+No extra software or downloads are needed on a working 1.7.4 installation.
+
+In Speech, Enhanced audio recovery defaults to on. Turn it off to skip the
+filtered pass while keeping the initial quiet search. It is available with
+Maximum Accuracy and Rescan long gaps without VAD enabled. The selection
+is saved. The Gap value controls the filtered pass. Try 20 seconds first.
+Changing this option creates a separate Maximum job. Standard and Enhanced
+keep their previous processing. SRT input skips speech processing.
+
+The filtered pass can reuse saved offset results from the current run.
+For closely spaced windows the filtered and original results must have
+matching normalized wording, strong scores and closely aligned times.
+Both may use Kotoba. Agreement is supporting evidence, not a guarantee.
+The same checks apply to candidates from the padding of enhanced windows.
+Overlapping captions remain blocked. Nearby repeats need separate timing
+and strict support. Stock phrase, low confidence and loop checks remain.
+
+Speech JSONL includes enhanced evidence with the timing difference in ms,
+the original engine and the padding flag. Maximum summary reports enhanced
+enabled (1 or 0). Nonzero recovery counters include enhanced confirmation,
+enhanced close matches and enhanced boundary matches. New recoveries are
+marked enhanced confirmation for review. Check the preview before burning.
+
+For comparison with 1.7.4, select External SRT, 75 to 93 min, sensitivity
+70, both recovery boxes on, Gap 20 and Limit Kotoba off. Select Full movie
+after testing to clear the preview range.
+
+RELEASE HISTORY
 
 MAXIMUM ACCURACY 1.7.4
 Extract all files together into a new folder. Launch Start.cmd. Existing
