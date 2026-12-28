@@ -63,7 +63,7 @@ def terms(rows,i):
                 k=j+step
                 if abs(rows[k][0]-a)>300000 or rows[max(k,j)][0]-rows[min(k,j)][1]>gap:break
                 if '鬼ごっこ' in rows[k][2]:
-                    hints['鬼']='the player who is it in tag, or the chaser'
+                    hints['鬼']='the chaser in a game of tag. Use chaser consistently'
                     break
                 j=k
     return hints

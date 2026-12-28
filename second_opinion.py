@@ -1,5 +1,5 @@
 """Ultimate-only sequential local model review."""
-import re,time,collections,targeted,readings
+import finishing,re,time,collections,targeted,readings
 import editorial as ed,quality as qc,recovery
 PRIMARY='qwen3:14b'
 REVIEWER='gemma3:12b'
@@ -52,6 +52,7 @@ def duplicate(done,i,old,new):
 def screen(done,i,ctx,old,new,locks):
     ja=ctx['target']
     mismatch=readings.mismatch(ctx.get('scene_terms',{}),new)
+    if finishing.shift(ja,old,new):return 'perspective'
     if mismatch:return mismatch
     if ctx.get('speaker_parts') and not ed.dialogue(new):return 'missing speaker turn'
     parts=ctx.get('speaker_parts',[])
@@ -87,7 +88,7 @@ def guard(ja,old,new,locks):
     return ''
 
 PROMPT="""Independently translate only target Japanese into natural English. Preserve the speaker's intent, negation, numbers and questions. Respect explicit spellings. Use exact spellings and scene_terms. Translate each supplied speaker_part separately in order. Never add a reply or continuation. Use one line unless possible_two_speakers is true. Use two short utterances separated by | only for clearly different speakers inside target. No names as labels. Return en and confident. If the Japanese is unreliable, set confident=false. Do not reconstruct missing audio."""
-JUDGE="""Nearby lines and word senses are hints for disambiguation only. Never accept added dialogue, labels, or facts from outside target. Reject a literal reading that conflicts with the scene. Evaluate two English subtitles against the Japanese target. The original is A. Select B only if it clearly corrects a material error in A and preserves every meaningful part of target. Check speaker direction, statements versus questions, negatives, numbers, locked names and any two-speaker split. Never prefer a mere stylistic change. If unsure or if both are wrong set prefer_B=false. Reject any addition unsupported by target. Return prefer_B, a very short reason in English and category from meaning, omission, name, number, polarity, speaker, question, recovery, style, uncertain."""
+JUDGE="""Reject changes of speaker, subject or ownership unless explicitly required by Japanese. Nearby lines and word senses are hints for disambiguation only. Never accept added dialogue, labels, or facts from outside target. Reject a literal reading that conflicts with the scene. Evaluate two English subtitles against the Japanese target. The original is A. Select B only if it clearly corrects a material error in A and preserves every meaningful part of target. Check speaker direction, statements versus questions, negatives, numbers, locked names and any two-speaker split. Never prefer a mere stylistic change. If unsure or if both are wrong set prefer_B=false. Reject any addition unsupported by target. Return prefer_B, a very short reason in English and category from meaning, omission, name, number, polarity, speaker, question, recovery, style, uncertain."""
 
 def run(rows,risk,meta,locks,state,api,save,log,metrics):
     start=time.monotonic()
@@ -98,6 +99,10 @@ def run(rows,risk,meta,locks,state,api,save,log,metrics):
             k=str(i);item=done[k]
             why=reasons(t,item['en'],meta.get(a,{}),item,i in risk,locks)
             if readings.mismatch(readings.terms(rows,i),item['en']):why.append('scene term')
+            if item.get('perspective_block'):why.append('perspective')
+            if finishing.oversize(item['en']):why.append('length')
+            if why==['speech'] and len(item['en'])<=12 and not meta.get(a,{}).get('conflict') and not qc.weak(meta.get(a,{})):continue
+            if why==['meaning'] and t.rstrip('？?。').endswith('ですか') and '?' in item['en'] and not re.search('ない|ません|誰|どっち|どちら|いただ|くれ|わけ|じゃ',t):continue
             if why:state['dual'][k]=dict(original=item['en'],why=why)
         save()
     audit=state['dual']
@@ -130,7 +135,7 @@ def run(rows,risk,meta,locks,state,api,save,log,metrics):
                     v=recovery.ask(api,name,PROMPT,ctx,dict(en='string',confident='boolean'))
                     new=clean(v['en'])
                     issue=screen(done,i,ctx,d['original'],new,locks)
-                    if v['confident'] and issue in ('duplicate','format','invalid','length'):
+                    if v['confident'] and issue in ('duplicate','format','invalid','length','missing speaker turn'):
                         d.update(first_issue=issue,first_candidate=new[:180])
                         # Regenerate from source instead of blindly cutting off a turn.
                         retry=PROMPT+' Translate this single caption again, concisely. No commentary or extra dialogue. '
@@ -185,7 +190,7 @@ def refine(rows,meta,locks,state,api,model,save,log):
         alt=info.get('translation_ja','')
         term=readings.mismatch(readings.terms(rows,i),old)
         bad_number=bool(alt and readings.numbers(old)-readings.numbers(t))
-        if not (split or missing or term or bad_number):continue
+        if not (split or missing or term or bad_number or finishing.oversize(old)):continue
         payload=dict(context(rows,i,locks),**scene)
         # Rebuild a failed translation from the source without priming it with the error.
         prompt='''Translate this target from scratch. Nearby lines are only for interpreting terms. Never borrow surrounding dialogue. Include each required Roman spelling verbatim in its correct role. Follow scene_terms. Preserve numbers, negatives and questions. With speaker_parts, translate part 1 in first and part 2 in reply, at most 40 characters each. Keep an audible question as a question. Otherwise put the whole translation in first with reply empty. Set correct=true only for a faithful rendering. Do not invent missing text.'''
@@ -205,7 +210,15 @@ def refine(rows,meta,locks,state,api,model,save,log):
             new=v['first'].strip()
             if v['reply'].strip():new+=' | '+v['reply'].strip()
             event['candidate']=new[:180]
+            if finishing.oversize(new) or (split and not ed.dialogue(new)):
+                event['oversize_attempt']=new[:220]
+                shorter=prompt+' Condense to essentials. Limit each turn to 36 characters for two speakers or 72 total for one. Keep speaker perspective, numbers, names and the question. Remove filler only.'
+                v=recovery.ask(api,model,shorter,dict(payload,too_long=new),dict(first='string',reply='string',correct='boolean'))
+                new=v['first'].strip()+(' | '+v['reply'].strip() if v['reply'].strip() else '')
+                event['candidate']=new[:180]
             issue=screen(done,i,payload,old,new,locks)
+            if not issue and finishing.oversize(new):issue='length'
+            if not issue and '?' in old and '?' not in new:issue='lost question'
             if not issue and split and not ed.dialogue(new):issue='missing reply'
             if split and re.search('ですか|ますか|ですよね|[?？]',t) and '?' not in new.split('|')[0]:issue='missing question'
             if not v['correct'] and not issue:issue='uncertain'
@@ -214,6 +227,7 @@ def refine(rows,meta,locks,state,api,model,save,log):
                 event['decision']=issue
                 event['blocked_by']='focused validation'
             else:
+                if finishing.oversize(old):done[k]['shortened']=True
                 done[k].update(en=new,artifact=False)
                 event['decision']='changed'
         except (ValueError,KeyError,RuntimeError,TypeError,OSError) as exc:

@@ -1,11 +1,38 @@
-EvelK Local Subtitles 1.8.4 | Windows x64
+EvelK Local Subtitles 1.8.5 | Windows x64
 
 Extract all files into a fresh folder and run Start.cmd. Keep the existing
 runtime, model downloads and cache. No new Python packages are required.
 Finish any interrupted Ultimate job in the old version before switching.
 Speech cache keys are unchanged. Ultimate translation jobs use a new key.
 
-CHANGES IN 1.8.4
+CHANGES IN 1.8.5
+Ultimate screens changes in speaker and ownership during revision. A
+blocked change preserves the draft for review. This cannot establish the
+speaker when Japanese omits the subject. Scene terms for the chaser in
+tag and one-way mirrors are checked again at output. Check flagged terms
+against the audio, especially jokes and literal uses.
+
+Long captions receive a concise retry. When still too long, the app
+displays successive captions inside the original display interval. These
+internal boundaries use text length, not word timestamps. Very short
+intervals may keep wider lines and get flagged. Output IDs can change.
+Use source_id and source_start to match split captions with the audit.
+
+For more consistent translations Ultimate uses local cue IDs, a fixed
+sampling seed and time-aligned batches. New translations can still differ
+with context. For identical wording choose Start and Duration, then Cache
+> Extract exact preview from English SRT. Choose an existing English SRT.
+It saves a separate excerpt beside it on the movie clock without running
+the models. Only cues crossing a preview boundary have clipped timings.
+
+With review export enabled, the original combined .review.json remains
+beside the SRT. Open local reports to find Review-*.json (high and review)
+and Info-*.json (informational) with matching timestamps. Quality counts
+describe output captions and checks. They are not accuracy estimates.
+The batch log includes speed flags, width exceptions, source cues split,
+shortenings, speaker changes blocked and scene terms corrected.
+
+PREVIOUS CHANGES IN 1.8.4
 Ultimate retains the input Japanese subtitle and speech cache. With
 Recheck suspicious audio on, two matching Large-v3 windows may supply a
 different reading for translation only. They are related observations from

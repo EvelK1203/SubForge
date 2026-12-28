@@ -27,7 +27,7 @@ def polish(t):
     return t
 def priority(reasons):
     if any(x in reasons for x in ('unsupported quantity','unusual quantity','unresolved translation','possible false caption','possible missing negative','repeated sentence','check locked name')):return 'high'
-    if any(x in reasons for x in ('check scene term','audio alternative used','unusual phrase','weak conflicting speech','focused review incomplete','possible speaker change','dual review incomplete','uncertain','check recognition','fast','long','check transcript','possible phonetic Japanese','AI confirmation','single model for review')):return 'review'
+    if any(x in reasons for x in ('perspective protected','wide line','short page','check scene term','audio alternative used','unusual phrase','weak conflicting speech','focused review incomplete','possible speaker change','dual review incomplete','uncertain','check recognition','fast','long','check transcript','possible phonetic Japanese','AI confirmation','single model for review')):return 'review'
     return 'info'
 
 def required(ja,names):
