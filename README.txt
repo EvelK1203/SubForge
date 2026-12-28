@@ -1,4 +1,4 @@
-EvelK Local Subtitles 1.5.1 | Windows x64
+EvelK Local Subtitles 1.5.2 | Windows x64
 
 JAPANESE SRT OUTPUT
 Start.cmd > Preview & input > Save Japanese SRT beside the movie.
@@ -6,14 +6,14 @@ Default off for regular MP4 runs and previews. The same Japanese transcript
 is used for translation, gap recovery, name detection and quality checks.
 Turning this off also skips the extra recovery-only SRT. Logs and review
 files may still include Japanese text. Existing files are left alone.
-The separate MP4 tab setting for embedding Japanese is independent.
+The separate Embedding tab setting for embedding Japanese is independent.
 Japanese-only and diagnostic comparison modes still save Japanese SRTs.
 The temporary transcript lives under %LOCALAPPDATA%\EvelK\Working15
 until successful output. Rerun interrupted jobs with the same settings
 to reuse it. An existing Japanese SRT supplied as input is never removed.
 The choice is remembered after Run locally.
 
-UPGRADE FROM 1.2 THROUGH 1.5
+UPGRADE FROM 1.2 THROUGH 1.5.1
 Extract this ZIP into a new folder. Keep existing 1.0 and 1.1 runtime folders.
 Start Ollama, then run Start.cmd. Existing Large-v3 and Qwen3 14B downloads
 are reused. For optional Japanese Kotoba-Whisper v2.0, run Prepare Kotoba.cmd
@@ -135,7 +135,7 @@ Full runs use Movie.en.srt and optional Movie.ja.srt and Movie.review.json
 beside the source. Where names are occupied, .v15 or a numbered variant
 is used instead. Previews include the selected start and duration in seconds.
 A local Jobs15 index tracks inputs, timestamps and settings for resuming.
-Open output folder is on the MP4 tab. It also applies to SRT input.
+Open output folder is on the Embedding tab. It also applies to SRT input.
 Local-*.summary.json in the reports folder combines processing times,
 counts, glossary, recognition scores and quality checks for newly translated
 files. Reports include filenames and may contain dialogue. Keep them local
@@ -151,15 +151,23 @@ English text, e.g. {"7":"Are you tired?"}. Check the edits before applying
 them to the matching generated English SRT. A separate edited copy is saved.
 Never use old edit IDs with a newer translation.
 
-MP4 EMBEDDING
-Enable automatic embedding for full movie jobs or select Embed existing SRT
-files now on the MP4 tab. Manual embedding requires no Ollama session or AI.
-Choose full English SRT and optionally Japanese. A new .subtitled.mp4 is
-created beside the movie. Allow free space for another copy. Originals and
-external SRTs remain intact. The original streams are copied, existing subs
-retained, new selectable tracks converted to mov_text. Formatting may change.
-English default is a player preference hint. If turned off the new English
-track is not explicitly marked default, but a player may still select it.
-Track checks and subtitle cue count verification run before publishing the
-new file. A pre-existing destination blocks saving. To embed an edited copy
-first move the earlier subtitled MP4 aside. Embedding does not fix sync.
+EMBEDDING
+Open the Embedding tab. Check embedded tracks reads the actual file with
+FFmpeg, including subtitle language, codec, default flag, readable count
+and first and last cue times. This can take a while on network drives.
+Reports are under Open local reports as Tracks-*.txt.
+For existing MP4 timed text, Copy embedded MP4 tracks to MKV creates a
+separate MKV with SRT text. If there are no embedded tracks, select
+Use MKV with SRT for Kodi and Embed existing SRT files now. Choose the
+original MP4 and your English SRT. Both paths bypass translation.
+Leave Use MKV unchecked for MP4 timed text. For automatic output select
+Embed after full MP4 translation. Preview and SRT inputs skip auto-embedding.
+English default is a hint. The player controls visibility. Existing tracks
+are retained, so use the original movie when adding subtitles from an SRT.
+MKV copies video, audio and subtitle streams, not ancillary MP4 data tracks.
+Text formatting may change. Allow enough free space for another movie.
+Existing files are protected. A numbered name is used if needed.
+Open the exact output from Kodi Videos > Files. Toggle subtitles on during
+playback. Only a single embedded track may be present. Kodi-Test contains
+two 16-second files with a changing English caption near the bottom.
+The fixed heading at the top is part of the video.

@@ -313,7 +313,7 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
         stem=p.stem if movie else re.sub(r'\.v1[0-4]\.(?:large|kotoba)\.a[0-9]+\.(?:v[0-9]+|raw)(?:\.r[0-9]+)?$','',base(p))
         root=p.parent/(stem+tag)
         opts=[seconds,track,engine,dialogue,second,names,export]
-        prefix=qc.output_stem(p,root,{k:v for k,v in settings.items() if k not in ('open','only','save_ja')},opts,keep or not movie)
+        prefix=qc.output_stem(p,root,{k:v for k,v in settings.items() if k not in ('open','only','save_ja','mkv')},opts,keep or not movie)
         src=Path(prefix+'.ja.srt') if movie else p
         if movie and not keep:
             cache=qc.reports().parent/'Working15'
@@ -376,7 +376,7 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
                 log('Saved '+str(out))
                 if hasattr(log,'summaries'):log.summaries.append(summary)
             else:log('Reusing existing English SRT: '+str(out))
-            if embed and not (seconds or start) and src!=p:mux(p,out,src if japanese else None,default,log)
+            if embed and not (seconds or start) and src!=p:mux(p,out,src if japanese else None,default,log,mkv=settings.get("mkv",False))
             if src in temporary and out.exists() and src.exists():
                 src.unlink()
                 log('Removed temporary Japanese transcript after successful output.')
@@ -385,7 +385,7 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
 def main():
     import tkinter as tk
     from tkinter import ttk,filedialog,messagebox
-    root=tk.Tk();root.title('EvelK  /  Local Subtitles 1.5.1')
+    root=tk.Tk();root.title('EvelK  /  Local Subtitles 1.5.2')
     prefs=Path(os.environ['LOCALAPPDATA'])/'EvelK'/'subtitles15.json'
     prefs.parent.mkdir(parents=True,exist_ok=True)
     root.configure(bg='#12293b')
@@ -401,7 +401,7 @@ def main():
     ttk.Label(row,textvariable=count).pack(side='right')
     tabs=ttk.Notebook(f);tabs.pack(pady=12,fill='x')
     setup,detect,quality,media=[ttk.Frame(tabs,padding=12) for _ in range(4)]
-    for tab,name in zip((setup,detect,quality,media),('Preview & input','Speech','Quality','MP4')):tabs.add(tab,text=name)
+    for tab,name in zip((setup,detect,quality,media),('Preview & input','Speech','Quality','Embedding')):tabs.add(tab,text=name)
     def field(parent,label,value):
         ttk.Label(parent,text=label).pack(anchor='w')
         var=tk.StringVar(value=value)
@@ -443,12 +443,13 @@ def main():
     export=option(quality,'Save flagged text for optional review',True)
     names=field(quality,'Optional names, e.g. トーマ=Tōma;トウマ=Tōma','')
     ttk.Label(quality,text='Use the same spelling for variants of one name.\nReports and review files remain on your PC or share.').pack(anchor='w')
+    mkv=option(media,'Use MKV with SRT for Kodi (off = MP4)')
     embed=option(media,'Embed after full MP4 translation')
     japanese=option(media,'Include Japanese subtitles too')
     default=option(media,'Mark English as the default subtitle track',True)
-    ttk.Label(media,text='Creates a separate .subtitled.mp4 file.\nPreviews and SRT-only jobs skip auto-embedding.\nThe button below works without translation.').pack(anchor='w',pady=8)
+    ttk.Label(media,text='Full movies only. New copies never overwrite originals.').pack(anchor='w')
     openfolder=option(media,'Open output folder when finished',True)
-    fields=dict(save_ja=save_ja,recheck=recheck,auto=auto,adjust=adjust,open=openfolder,offset=offset,duration=minutes,track=track,level=level,bypass=bypass,
+    fields=dict(mkv=mkv,save_ja=save_ja,recheck=recheck,auto=auto,adjust=adjust,open=openfolder,offset=offset,duration=minutes,track=track,level=level,bypass=bypass,
         recover=recovery,gap=gap,only=only,second=second,dialogue=dialogue,export=export,
         names=names,embed=embed,japanese=japanese,default=default)
     defaults={k:v.get() for k,v in fields.items()}
@@ -476,7 +477,7 @@ def main():
         restore(saved)
     except (OSError,ValueError,tk.TclError):restore({})
     ttk.Button(quality,text='Reset all settings',command=lambda:restore({})).pack(fill='x',pady=6)
-    config=[];manual=[];manual_open=[]
+    config=[];manual=[];manual_open=[];manual_format=[]
     def existing():
         def pick(title,ext):
             return filedialog.askopenfilename(title=title,filetypes=[(ext,'*.'+ext)])
@@ -487,13 +488,33 @@ def main():
         ja=pick('Choose full Japanese subtitles','srt') if japanese.get() else ''
         if japanese.get() and not ja:return
         persist()
+        manual_format.append(mkv.get())
         manual_open.append(openfolder.get())
         manual.extend([Path(mp),Path(en),Path(ja) if ja else None,default.get()]);root.destroy()
     ttk.Button(media,text='Embed existing SRT files now',command=existing).pack(fill='x')
+    def inspect_file():
+        from embed import diagnose
+        path=filedialog.askopenfilename(title='Check the exact video opened in Kodi',filetypes=[('Movie','*.mp4 *.mkv')])
+        if not path:return
+        root.configure(cursor='watch');root.update_idletasks()
+        try:
+            report=diagnose(Path(path))
+            dest=folder/datetime.datetime.now().strftime('Tracks-%Y%m%d-%H%M%S-%f.txt')
+            save(dest,report)
+            messagebox.showinfo('Embedded subtitles',report+'\n\nReport saved in Open local reports.')
+        except Exception as exc:messagebox.showerror('Check failed',str(exc))
+        finally:root.configure(cursor='')
+    def convert():
+        path=filedialog.askopenfilename(title='Select the existing subtitled MP4',filetypes=[('MP4','*.mp4')])
+        if not path:return
+        manual_open.append(openfolder.get());manual_format.append(True)
+        manual.extend([Path(path),None,None,False]);root.destroy()
+    ttk.Button(media,text='Check embedded tracks',command=inspect_file).pack(fill='x',pady=4)
+    ttk.Button(media,text='Copy embedded MP4 tracks to MKV',command=convert).pack(fill='x')
     def start():
         try:
             seconds=clock(minutes.get())
-            settings=dict(save_ja=save_ja.get(),recheck=recheck.get(),auto=auto.get(),adjust=adjust.get(),open=openfolder.get(),start=clock(offset.get()),level=level.get(),bypass=bypass.get(),
+            settings=dict(mkv=mkv.get(),save_ja=save_ja.get(),recheck=recheck.get(),auto=auto.get(),adjust=adjust.get(),open=openfolder.get(),start=clock(offset.get()),level=level.get(),bypass=bypass.get(),
                           recover=recovery.get(),gap=int(gap.get()),only=only.get(),compare=comparison.current())
             if not 3<=settings['gap']<=600:raise ValueError('Minimum gap must be 3 to 600 seconds.')
             if (settings['only'] or settings['compare']) and any(p.suffix.lower()!='.mp4' for p in paths):
@@ -527,10 +548,10 @@ def main():
             log.summaries=[]
             try:
                 if manual:
-                    dest=mux(*manual,log=log)
+                    dest=mux(*manual,log=log,mkv=manual_format[0])
                     if manual_open[0]:os.startfile(str(dest.parent))
                 else:
-                    log(f'Local Subtitles 1.5.1 | Start {config[1]["start"]}s | Duration {config[0] or "to end"} | {config[1]}')
+                    log(f'Local Subtitles 1.5.2 | Start {config[1]["start"]}s | Duration {config[0] or "to end"} | {config[1]}')
                     folder_result=execute(paths,*config[:4],log,*config[4:])
                     if config[1]['open']:
                         for directory in ([folder_result] if folder_result else dict.fromkeys(p.parent.absolute() for p in paths)):
