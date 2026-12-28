@@ -1,4 +1,40 @@
-EvelK Local Subtitles 1.5.2 | Windows x64
+EvelK Local Subtitles 1.6 | Windows x64
+
+HARDCODED MP4
+Extract to a fresh folder and open Start.cmd. Existing installations reuse
+the runtime and models. Play Kodi-Test/English-Hardcoded.mp4 to check
+burned text on your devices. The 10-second sample has silent audio.
+
+Already translated? Go directly to Hardcode. These two buttons bypass
+Whisper and Ollama and prompt for their own files.
+1. For a .subtitled.mp4 with one tagged English text track, check Read
+   embedded English. Otherwise leave it clear and choose the original
+   MP4 and matching full English SRT when prompted. Use numbered UTF-8
+   SRT cues with non-overlapping times on the original movie timeline.
+2. Choose Preview existing subtitles. Start 0 uses the first caption and
+   Duration 0 uses 15 seconds. Customize either under Preview & input.
+   Use 00:30 for 30 seconds. A plain number means minutes.
+3. Reopen Start.cmd, check the input choice again and choose Burn full
+   movie. This button always uses the full movie regardless of the range.
+
+For a new translation choose movies, set Translation output to Hardcoded MP4,
+check the range in Preview & input and click Run locally. Full movie sets
+both values to zero. Other ranges encode just the requested section.
+English SRT output is retained beside the original for editing. The burned
+copy needs no external subtitles. Japanese-only and comparison runs skip
+video creation. External SRT is the initial output option.
+
+The new Movie.hardsub.mp4 is written beside the source with a number added
+if needed. Previews include the range. Original files are never replaced.
+Keep free space for a new movie. Encoding can change quality and file size.
+The text becomes permanent. Keep the original to correct errors later.
+Start with High quality and Auto, which tries NVIDIA NVENC then CPU x264.
+The console and local report show the encoder chosen. White Arial, black
+outline and bottom margin scale with video height on 16:9 sources.
+Output is SDR H.264 4:2:0 with source frame timing. Odd sizes are padded.
+Detected PQ and HLG sources are rejected. Full AAC audio is copied.
+Previews and other audio formats use stereo AAC. Text styling is replaced.
+The burned copy omits selectable subtitles and ancillary data tracks.
 
 JAPANESE SRT OUTPUT
 Start.cmd > Preview & input > Save Japanese SRT beside the movie.
@@ -13,7 +49,7 @@ until successful output. Rerun interrupted jobs with the same settings
 to reuse it. An existing Japanese SRT supplied as input is never removed.
 The choice is remembered after Run locally.
 
-UPGRADE FROM 1.2 THROUGH 1.5.1
+UPGRADE FROM 1.2 THROUGH 1.5.2
 Extract this ZIP into a new folder. Keep existing 1.0 and 1.1 runtime folders.
 Start Ollama, then run Start.cmd. Existing Large-v3 and Qwen3 14B downloads
 are reused. For optional Japanese Kotoba-Whisper v2.0, run Prepare Kotoba.cmd
@@ -29,7 +65,7 @@ the Japanese SRT and the accepted timestamps and text in a local report.
 Look for "Matched speech report" and "Reviewing recovered cues" in the log.
 Without a match, normal text checks continue without invented confidence
 scores. You can also run the MP4 directly. Leave your v1.4 outputs in place.
-Saved settings are copied from v1.4 on first use, with range, Japanese-only
+Saved settings are copied from v1.5 or v1.4 on first use, with range, Japanese-only
 and automatic embedding reset. The new settings are separate thereafter.
 
 FIRST INSTALL ONLY
@@ -161,7 +197,7 @@ separate MKV with SRT text. If there are no embedded tracks, select
 Use MKV with SRT for Kodi and Embed existing SRT files now. Choose the
 original MP4 and your English SRT. Both paths bypass translation.
 Leave Use MKV unchecked for MP4 timed text. For automatic output select
-Embed after full MP4 translation. Preview and SRT inputs skip auto-embedding.
+Embedded subtitles in Translation output. Preview and SRT inputs skip auto-embedding.
 English default is a hint. The player controls visibility. Existing tracks
 are retained, so use the original movie when adding subtitles from an SRT.
 MKV copies video, audio and subtitle streams, not ancillary MP4 data tracks.

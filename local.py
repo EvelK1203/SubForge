@@ -2,6 +2,7 @@
 import os, sys, json, re, time, hashlib, traceback, textwrap, datetime, http.client
 from pathlib import Path
 import quality as qc
+import hardsub
 from subtitles import save, stamp, clean
 from detection import clock, transcribe, threshold
 MODEL='qwen3:14b'
@@ -313,7 +314,7 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
         stem=p.stem if movie else re.sub(r'\.v1[0-4]\.(?:large|kotoba)\.a[0-9]+\.(?:v[0-9]+|raw)(?:\.r[0-9]+)?$','',base(p))
         root=p.parent/(stem+tag)
         opts=[seconds,track,engine,dialogue,second,names,export]
-        prefix=qc.output_stem(p,root,{k:v for k,v in settings.items() if k not in ('open','only','save_ja','mkv')},opts,keep or not movie)
+        prefix=qc.output_stem(p,root,{k:v for k,v in settings.items() if k not in ('open','only','save_ja','mkv','burn')},opts,keep or not movie)
         src=Path(prefix+'.ja.srt') if movie else p
         if movie and not keep:
             cache=qc.reports().parent/'Working15'
@@ -376,6 +377,8 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
                 log('Saved '+str(out))
                 if hasattr(log,'summaries'):log.summaries.append(summary)
             else:log('Reusing existing English SRT: '+str(out))
+            if settings.get('burn') and p.suffix.lower()=='.mp4':
+                hardsub.burn(p,out,settings['burn'],start=start,seconds=seconds,log=log)
             if embed and not (seconds or start) and src!=p:mux(p,out,src if japanese else None,default,log,mkv=settings.get("mkv",False))
             if src in temporary and out.exists() and src.exists():
                 src.unlink()
@@ -385,8 +388,8 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
 def main():
     import tkinter as tk
     from tkinter import ttk,filedialog,messagebox
-    root=tk.Tk();root.title('EvelK  /  Local Subtitles 1.5.2')
-    prefs=Path(os.environ['LOCALAPPDATA'])/'EvelK'/'subtitles15.json'
+    root=tk.Tk();root.title('EvelK  /  Local Subtitles 1.6')
+    prefs=Path(os.environ['LOCALAPPDATA'])/'EvelK'/'subtitles16.json'
     prefs.parent.mkdir(parents=True,exist_ok=True)
     root.configure(bg='#12293b')
     tk.Label(root,text='Japanese  →  English',font=('Segoe UI',17,'bold'),fg='white',bg='#12293b',pady=9).pack()
@@ -399,9 +402,15 @@ def main():
     row=ttk.Frame(f);row.pack(fill='x')
     ttk.Button(row,text='Choose movies or Japanese SRTs',command=choose).pack(side='left')
     ttk.Label(row,textvariable=count).pack(side='right')
+    mode=tk.StringVar(value='External SRT')
+    outputs=('External SRT','Embedded subtitles','Hardcoded MP4')
+    outputrow=ttk.Frame(f);outputrow.pack(fill='x',pady=(8,0))
+    ttk.Label(outputrow,text='Translation output').pack(side='left')
+    ttk.Combobox(outputrow,textvariable=mode,values=outputs,state='readonly',width=23).pack(side='right')
     tabs=ttk.Notebook(f);tabs.pack(pady=12,fill='x')
-    setup,detect,quality,media=[ttk.Frame(tabs,padding=12) for _ in range(4)]
-    for tab,name in zip((setup,detect,quality,media),('Preview & input','Speech','Quality','Embedding')):tabs.add(tab,text=name)
+    setup,detect,quality,media,hard=[ttk.Frame(tabs,padding=12) for _ in range(5)]
+    for tab,name in zip((setup,detect,quality,media,hard),('Preview & input','Speech','Quality','Embedding','Hardcode')):tabs.add(tab,text=name)
+    mode.trace_add('write',lambda *_:tabs.select({outputs[1]:media,outputs[2]:hard}.get(mode.get(),setup)))
     def field(parent,label,value):
         ttk.Label(parent,text=label).pack(anchor='w')
         var=tk.StringVar(value=value)
@@ -444,14 +453,33 @@ def main():
     names=field(quality,'Optional names, e.g. トーマ=Tōma;トウマ=Tōma','')
     ttk.Label(quality,text='Use the same spelling for variants of one name.\nReports and review files remain on your PC or share.').pack(anchor='w')
     mkv=option(media,'Use MKV with SRT for Kodi (off = MP4)')
-    embed=option(media,'Embed after full MP4 translation')
+    ttk.Label(media,text='For automatic embedding choose Embedded subtitles above.').pack(anchor='w')
     japanese=option(media,'Include Japanese subtitles too')
     default=option(media,'Mark English as the default subtitle track',True)
     ttk.Label(media,text='Full movies only. New copies never overwrite originals.').pack(anchor='w')
     openfolder=option(media,'Open output folder when finished',True)
+    stylevars={}
+    def style_field(key,label,choices=None,limits=None):
+        r=ttk.Frame(hard);r.pack(fill='x',pady=2)
+        ttk.Label(r,text=label).pack(side='left')
+        v=tk.StringVar(value=str(hardsub.DEFAULTS[key]));stylevars[key]=v
+        if choices:widget=ttk.Combobox(r,textvariable=v,values=choices,state='readonly',width=21)
+        else:widget=ttk.Spinbox(r,textvariable=v,from_=limits[0],to=limits[1],width=8)
+        widget.pack(side='right')
+    style_field('encoder','Video encoder',hardsub.ENCODERS)
+    style_field('quality','Video quality',tuple(hardsub.QUALITIES))
+    style_field('size','White Arial size at 1080p',limits=(32,110))
+    style_field('outline','Black outline at 1080p',limits=(1,10))
+    style_field('margin','Distance from bottom (%)',limits=(1,40))
+    def burn_style():return hardsub.options({k:v.get() for k,v in stylevars.items()})
+    ttk.Label(hard,text='Hardcoded MP4 creates a permanent copy. Original preserved.').pack(anchor='w',pady=3)
+    tools=ttk.LabelFrame(hard,text='Existing English subtitles  •  no translation',padding=6)
+    tools.pack(fill='x')
+    use_track=option(tools,'Read embedded English from the MP4 (skip SRT picker)')
+    ttk.Label(tools,text='Preview uses Start and Duration from Preview & input.\nZero defaults to the first caption and 15 seconds.').pack(anchor='w')
     fields=dict(mkv=mkv,save_ja=save_ja,recheck=recheck,auto=auto,adjust=adjust,open=openfolder,offset=offset,duration=minutes,track=track,level=level,bypass=bypass,
         recover=recovery,gap=gap,only=only,second=second,dialogue=dialogue,export=export,
-        names=names,embed=embed,japanese=japanese,default=default)
+        names=names,output=mode,**stylevars,japanese=japanese,default=default)
     defaults={k:v.get() for k,v in fields.items()}
     def restore(values):
         if not isinstance(values,dict):return
@@ -469,7 +497,8 @@ def main():
             tmp.write_text(json.dumps(data,ensure_ascii=False,indent=2),encoding='utf8')
             tmp.replace(prefs)
         except OSError as exc:messagebox.showwarning('Could not save preferences',str(exc))
-    old=prefs.with_name('subtitles14.json')
+    old=prefs.with_name('subtitles15.json')
+    if not old.exists():old=prefs.with_name('subtitles14.json')
     try:
         saved=json.loads((prefs if prefs.exists() else old).read_text(encoding='utf8'))
         if not prefs.exists() and isinstance(saved,dict):
@@ -478,6 +507,27 @@ def main():
     except (OSError,ValueError,tk.TclError):restore({})
     ttk.Button(quality,text='Reset all settings',command=lambda:restore({})).pack(fill='x',pady=6)
     config=[];manual=[];manual_open=[];manual_format=[]
+    manual_burn=[]
+    def burn_existing(preview):
+        try:
+            style=burn_style()
+            begin=(clock(offset.get()) or None) if preview else 0
+            length=(clock(minutes.get()) or 15) if preview else 0
+        except (ValueError,OverflowError) as exc:
+            messagebox.showerror('Check hardcode settings',str(exc));return
+        mp=filedialog.askopenfilename(title='Choose the MP4 to hardcode',filetypes=[('Movie','*.mp4')])
+        if not mp:return
+        en=None
+        if not use_track.get():
+            selected=filedialog.askopenfilename(title='Choose English SRT',initialdir=str(Path(mp).parent),filetypes=[('English SRT','*.srt')])
+            if not selected:return
+            en=Path(selected)
+        persist()
+        manual_open.append(openfolder.get())
+        manual_burn.extend([Path(mp),en,style,begin,length]);root.destroy()
+    actions=ttk.Frame(tools);actions.pack(fill='x')
+    for title,preview in [('Preview existing subtitles',True),('Burn full movie',False)]:
+        ttk.Button(actions,text=title,command=lambda preview=preview:burn_existing(preview)).pack(side='left',expand=True,fill='x',pady=3)
     def existing():
         def pick(title,ext):
             return filedialog.askopenfilename(title=title,filetypes=[(ext,'*.'+ext)])
@@ -514,14 +564,19 @@ def main():
     def start():
         try:
             seconds=clock(minutes.get())
-            settings=dict(mkv=mkv.get(),save_ja=save_ja.get(),recheck=recheck.get(),auto=auto.get(),adjust=adjust.get(),open=openfolder.get(),start=clock(offset.get()),level=level.get(),bypass=bypass.get(),
+            burn=None
+            if mode.get()==outputs[2] and not (only.get() or comparison.current()):
+                if any(p.suffix.lower()!='.mp4' for p in paths):
+                    raise ValueError('Choose MP4 movies for translation. For existing English subtitles use the Hardcode tab.')
+                burn=burn_style()
+            settings=dict(burn=burn,mkv=mkv.get(),save_ja=save_ja.get(),recheck=recheck.get(),auto=auto.get(),adjust=adjust.get(),open=openfolder.get(),start=clock(offset.get()),level=level.get(),bypass=bypass.get(),
                           recover=recovery.get(),gap=int(gap.get()),only=only.get(),compare=comparison.current())
             if not 3<=settings['gap']<=600:raise ValueError('Minimum gap must be 3 to 600 seconds.')
             if (settings['only'] or settings['compare']) and any(p.suffix.lower()!='.mp4' for p in paths):
                 raise ValueError('For SRT input, turn off Japanese-only and diagnostic comparison under Speech.')
             index=int(track.get())
             if not 1<=index<=99 or not paths:raise ValueError('Choose input files and an audio track from 1 to 99.')
-            config.extend([seconds,settings,index-1,export.get(),KOTOBA if model.current() else 'large-v3',dialogue.get(),second.get(),glossary(names.get()),embed.get(),japanese.get(),default.get()])
+            config.extend([seconds,settings,index-1,export.get(),KOTOBA if model.current() else 'large-v3',dialogue.get(),second.get(),glossary(names.get()),mode.get()==outputs[1],japanese.get(),default.get()])
         except (ValueError,OverflowError) as exc:messagebox.showerror('Check settings',str(exc));return
         persist()
         root.destroy()
@@ -539,7 +594,7 @@ def main():
     folder.mkdir(parents=True,exist_ok=True)
     ttk.Button(f,text='Open local reports',command=lambda:os.startfile(str(folder))).pack(fill='x',pady=5)
     root.mainloop()
-    if config or manual:
+    if config or manual or manual_burn:
         start_time=time.monotonic()
         path=folder/datetime.datetime.now().strftime('Local-%Y%m%d-%H%M%S-%f.txt')
         print(path)
@@ -547,11 +602,14 @@ def main():
             def log(msg):print(msg,flush=True);print(msg,file=stream,flush=True)
             log.summaries=[]
             try:
-                if manual:
+                if manual_burn:
+                    dest=hardsub.burn(*manual_burn,log=log)
+                    if manual_open[0]:os.startfile(str(dest.parent))
+                elif manual:
                     dest=mux(*manual,log=log,mkv=manual_format[0])
                     if manual_open[0]:os.startfile(str(dest.parent))
                 else:
-                    log(f'Local Subtitles 1.5.2 | Start {config[1]["start"]}s | Duration {config[0] or "to end"} | {config[1]}')
+                    log(f'Local Subtitles 1.6 | Start {config[1]["start"]}s | Duration {config[0] or "to end"} | {config[1]}')
                     folder_result=execute(paths,*config[:4],log,*config[4:])
                     if config[1]['open']:
                         for directory in ([folder_result] if folder_result else dict.fromkeys(p.parent.absolute() for p in paths)):
