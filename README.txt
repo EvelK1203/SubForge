@@ -1,33 +1,43 @@
-EvelK Local Subtitles 1.0 | Windows x64
+EvelK Local Subtitles 1.1 | Windows x64
 
-Extract the ZIP to a local folder. Double-click Start.cmd, or drop MP4 files
-or a folder onto Start.cmd. Use the picker for large batches or unusual names.
-The first launch offers Python 3.11 through winget if needed, then installs
-PyTorch CUDA 12.8, OpenAI Whisper and FFmpeg via imageio-ffmpeg in a private
-environment. Allow 12 GB free on your Windows drive and keep the console open.
-The model downloads on the first job. No API key or media upload is involved.
+UPGRADE
+Extract everything into a new local folder. Keep version 1.0 installed.
+Double-click Start.cmd or drop MP4 files onto it. This creates a separate
+Python environment under %LOCALAPPDATA%\EvelK\Subtitles-v11. It uses the
+existing 1.0 CUDA libraries if available. New installations need Python
+3.11 (offered via winget) and up to 12 GB free. The first job with speech
+downloads the Faster-Whisper Large-v3 model (about 3 GB) from Hugging Face.
+The download can appear idle. Leave the console open. The model is cached.
+Media stays local. No API key or credits required.
 
-Choose a movie and check Preview to test the first five minutes.
-Select the Japanese audio track by position among audio tracks, starting at 1.
-Leave Force CPU unchecked. Look for "Using cuda" in the console.
-When satisfied, run again with Preview unchecked. Progress is in the console.
-Keep the PC awake. Ctrl+C stops the running job. Completed files are kept.
+FIRST COMPARISON
+Select the same MP4. Check Comparison copy and Also create Japanese
+subtitles. Leave the other options off, use the Japanese audio track
+(1 = first audio track), and click Create subtitles. Keep the PC awake.
+Movie.v11.en.srt and Movie.v11.ja.srt appear beside Movie.mp4.
+Select the new file manually in your player if the old one loads.
+Preview adds .preview before the language and stops at five minutes.
+Normal mode writes Movie.en.srt and optionally Movie.ja.srt. It skips
+existing targets and respects Movie.srt and Movie.jp.srt in full runs.
+Move any previous comparison files aside before repeating a comparison.
+The utility never edits the MP4. No empty SRT is written for silence.
 
-Example for Film.mp4
-Film.preview.en.srt    Five-minute preview
-Film.en.srt            English subtitles
-Film.ja.srt            Optional Japanese transcript with independent timing
-Existing target files are skipped. Film.srt also skips the full English pass.
-Move an existing subtitle aside to regenerate it. Originals are never edited.
-Review names and quiet scenes for errors. Only speech is processed, not signs.
-Two MP4s with the same name in different folders get separate outputs.
+FILTERING
+Silero VAD detects speech. Nearby regions are grouped with padding,
+decoded separately and placed back on the original movie timeline.
+English and Japanese passes can have different cue boundaries.
+Weak repetitive guesses and extended stock phrases may be removed.
+Ambiguous repeats are kept for review. Some mistakes can survive.
+The 8-second display limit trims long cues without moving later ones.
+Enter 0 to disable the cap. Try Sensitive for missed soft speech.
+This may allow more noise through. Force CPU is slower and uses INT8.
 
-Troubleshooting
-If winget fails, install 64-bit Python 3.11 with Tcl/Tk and the Python launcher
-from python.org and reopen Start.cmd. For DLL errors install the Microsoft
-Visual C++ x64 Redistributable. For CUDA problems update your NVIDIA driver
-or try Force CPU. Check folder write access for NAS files.
-If downloads fail, check connectivity and rerun. To reset this utility's
-environment remove only %LOCALAPPDATA%\EvelK\Subtitles-v1 and run again.
-Whisper caches large-v3.pt under %USERPROFILE%\.cache\whisper by default.
-Other Whisper applications may share this model.
+REPORTS
+Click Open run reports or open %LOCALAPPDATA%\EvelK\SubtitleReports
+in File Explorer. A timestamped UTF-8 log is saved for each batch
+with work to do. Look for Loaded on cuda, elapsed times, and filtering
+details. Reports include local paths and dialogue snippets. Review them
+before sharing. Total run time includes model loading, not setup.
+If a GPU error occurs, update NVIDIA drivers and check version 1.0
+is still installed. Try Force CPU. For DLL errors install the Microsoft
+Visual C++ x64 Redistributable. For setup errors rerun Start.cmd.
