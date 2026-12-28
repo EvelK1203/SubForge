@@ -99,6 +99,10 @@ def request(rows,ids,previous,names,review,meta,simple=False,profile=pf.STANDARD
             body['messages'][0]['content']+=' Check Japanese homophones against the immediate conversation. Use a correction only if the reading and context support it. Preserve uncertainty. Translate mimetic and repeated words by meaning, not by similar-sounding English or names. Use brand and name hints only where supported.'
             targets=' '.join(rows[k-1][2] for k in ids)
             if re.search('びっ?ちょびっ?ちょ|ビッ?チョビッ?チョ',targets):body['messages'][0]['content']+=' For descriptions of moisture, the repeated bicho sound means soaking wet.'
+            body['messages'][0]['content']+=' Keep whispered replies conversational. When a nearby turn repeats a phrase clearly, use it to resolve a likely homophone only when the sound and meaning fit. Do not borrow dialogue across silent gaps.'
+            if re.search('よいしょ|よっこいしょ',targets):body['messages'][0]['content']+=' For an effort interjection such as よいしょ, use a short idiomatic equivalent like Here we go or There we go when appropriate.'
+            if re.search('バレ|ばれ',targets):body['messages'][0]['content']+=" In dialogue about discovery, prefer natural phrasing like they'll find out or we'll get caught when supported. Avoid literal passive wording."
+            if re.search('聞いてない',targets):body['messages'][0]['content']+=' Distinguish I never heard about it from I am not listening using context. Preserve the negative.'
             if re.search('法令',targets):body['messages'][0]['content']+=' Consider the common expression 法令遵守 (obey the law) only if supported by the phrase and situation.'
         body['messages'][0]['content']+=' Resolve speaker direction from nearby questions and responses. Preserve who asks whom to do what. Translate greetings idiomatically. Use natural English. Keep credits, brands and personal names consistent. Translate Japanese expressions instead of spelling their sounds in Latin letters. Do not supply missing speech.'
     response=api('chat',body)
@@ -196,7 +200,7 @@ def problems(t):
 
 def translate(rows,risk,checkpoint,log,names,second,meta,recheck,auto,metrics=None,profile=pf.STANDARD):
     key=hashlib.sha256((MODEL+SYSTEM+str(names)+srt(rows)+str((second,recheck,auto))).encode()).hexdigest()
-    if profile!=pf.STANDARD:key+=profile+('-173' if profile==pf.MAXIMUM else '')
+    if profile!=pf.STANDARD:key+=profile+('-174' if profile==pf.MAXIMUM else '')
     state=dict(key=key,done={},checked=[])
     if checkpoint.exists():
         state=json.loads(checkpoint.read_text(encoding='utf8'))
@@ -345,6 +349,7 @@ def assemble(rows,done,risk,log,meta,names,adjust,limit,profile=pf.STANDARD):
         if t=='[unclear]' and 'unresolved translation' not in reasons:reasons.append('unresolved translation')
         if info.get('kotoba') and info.get('evidence')!='cross-model agreement':reasons.append('Kotoba reconciliation')
         if info.get('evidence')=='offset confirmed':reasons.append('offset confirmation')
+        if info.get('evidence') in ('split confirmation','enhanced confirmation'):reasons.append(info['evidence'])
         if info.get('edge'):reasons.append('near window boundary')
         if info.get('evidence')=='Large-v3 fallback':reasons.append('Kotoba unavailable')
         if info.get('evidence')=='single model for review':reasons.append('single model for review')
@@ -431,7 +436,7 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
             opts=[seconds,track,engine,dialogue,second,names,export]
             if profile!=pf.STANDARD:
                 variant='enhanced' if profile==pf.ENHANCED else ('max-targeted' if settings.get('adaptive') and movie else 'max')
-                opts.append(variant+('-173' if profile==pf.MAXIMUM else ''))
+                opts.append(variant+('-174' if profile==pf.MAXIMUM else ''))
             prefix=qc.output_stem(p,root,{k:v for k,v in settings.items() if k not in ('open','only','save_ja','mkv','burn','profile','adaptive')},opts,keep or not movie)
             src=Path(prefix+'.ja.srt') if movie else p
             # v1.5 kept transcripts beside the source. Only reuse a matching
@@ -545,7 +550,7 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
 def main():
     import tkinter as tk
     from tkinter import ttk,filedialog,messagebox
-    root=tk.Tk();root.title('EvelK  /  Local Subtitles 1.7.3')
+    root=tk.Tk();root.title('EvelK  /  Local Subtitles 1.7.4')
     prefs=Path(os.environ['LOCALAPPDATA'])/'EvelK'/'subtitles16.json'
     prefs.parent.mkdir(parents=True,exist_ok=True)
     root.configure(bg='#12293b')
@@ -608,7 +613,7 @@ def main():
     tk.Scale(detect,from_=0,to=100,orient='horizontal',variable=level).pack(fill='x')
     bypass=option(detect,'Bypass Silero VAD (send all audio to Whisper)')
     recovery=option(detect,'Rescan long gaps without VAD',True)
-    gap=field(detect,'Gap in seconds (3–600, capped at 5 outside Standard)','20')
+    gap=field(detect,'Gap (3–600 s) • Maximum uses this for whisper recovery','20')
     only=option(detect,'Japanese transcript only (no Ollama or embedding)')
     ttk.Label(detect,text='Diagnostic comparison (MP4 only, Japanese reports)').pack(anchor='w')
     comparison=ttk.Combobox(detect,state='readonly',values=['Off — use settings above','Silero + recovery vs bypass only','Large-v3 vs Kotoba (both must be installed)'])
@@ -822,7 +827,7 @@ def main():
                     dest=mux(*manual,log=log,mkv=manual_format[0])
                     if manual_open[0]:os.startfile(str(dest.parent))
                 else:
-                    log(f'Local Subtitles 1.7.3 | Start {config[1]["start"]}s | Duration {config[0] or "to end"} | {config[1]}')
+                    log(f'Local Subtitles 1.7.4 | Start {config[1]["start"]}s | Duration {config[0] or "to end"} | {config[1]}')
                     folder_result=execute(paths,*config[:4],log,*config[4:])
                     if config[1]['open']:
                         for directory in ([folder_result] if folder_result else dict.fromkeys(p.parent.absolute() for p in paths)):

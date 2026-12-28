@@ -5,6 +5,7 @@ from bisect import bisect_left
 import profiles as pf
 import quality as qc
 import agreement as ag
+import whisper_recovery as wr
 
 
 def key(text):
@@ -37,7 +38,9 @@ def scan(audio,lo,model,engine,spans,record,counts,pad=1400,quiet=False):
             continue
         # Estimate the level over active frames. Limit gain and avoid clipping.
         gain=1.
-        if quiet:
+        if engine=='enhanced':
+            clip=wr.enhance(clip)
+        elif quiet:
             frames=clip[:len(clip)//320*320].reshape(-1,320)
             rms=np.sqrt(np.mean(frames**2,axis=1))
             level=float(np.percentile(rms,85))
@@ -88,7 +91,7 @@ def combine(left,right,confirm,record,counts):
         check=confirm(r)
         if check:
             best=max((check,r),key=rank)
-            decision(best,'offset confirmed',4 if ag.similarity(check['text'],r['text'])>=.96 else 3,conflict=conflict,kotoba=True)
+            decision(best,'split confirmation' if check.get('split') else 'offset confirmed',4 if ag.similarity(check['text'],r['text'])>=.96 else 3,conflict=conflict,kotoba=True)
         elif not primary and ag.standalone(r) and not reject(r):
             decision(r,'single model for review',3 if r.get('aligned') else 2,conflict=conflict,kotoba=r['engine']=='Kotoba')
         elif primary and not qc.weak(r) and (not r.get('edge') or r.get('aligned')):
@@ -149,7 +152,7 @@ def primary(audio,offset,load,settings,record,log):
     gaps=[]
     if settings['recover']:
         for a,b in silent(map(pf.interval,first),offset,hi):
-            if b-a>=min(settings['gap'],5)*1000:gaps.extend(chunks(a,b,9000))
+            if b-a>=min(settings['gap'],5)*1000:gaps.extend(wr.grid(a,b,9000))
     log(f'Quiet speech | {len(gaps)} overlapping windows')
     extra=list(scan(audio,offset,main,'quiet',gaps,record,counts,1600,True))
     for r in extra:r['extra']=True
@@ -164,14 +167,19 @@ def confirmation(r,checks,record):
     if score:
         record('offset evidence',*pf.interval(r),dict(score=round(score,3),original=r['text'],check=best['text'],edge=best['edge']))
         return best
+    parts=wr.split_support(r,checks)
+    if parts:
+        record('split evidence',*pf.interval(r),dict(original=r['text'],parts=[q['text'] for q in parts]))
+        return dict(r,split=True)
     return None
 
 def secondary(audio,offset,load,settings,record,log,left,counts):
     hi=offset+len(audio)//16
     work=pf.plan(left,offset,hi,settings.get('adaptive',False),settings['recover'],settings['gap'])
+    if not settings.get('adaptive'):work=list(wr.grid(offset,hi,18000))
     if settings.get('adaptive'):
         # Target uncertain and audio-window-boundary readings as well.
-        needs=[pf.interval(r) for r in first if r['edge'] or not r['aligned']]
+        needs=[pf.interval(r) for r in left if r['edge'] or not r['aligned']]
         work+= [(max(offset,a-900),min(hi,b+900)) for a,b in needs if not any(u<=a and b<=v for u,v in work)]
     log(f'Kotoba | {len(work)} overlapping windows')
     kotoba=load(pf.KOTOBA)
@@ -190,6 +198,15 @@ def secondary(audio,offset,load,settings,record,log,left,counts):
             cache[x,y]=list(scan(audio,offset,kotoba,'offset',[(x,y)],record,counts,0,True))
         return confirmation(r,cache[x,y],record)
     result=combine(left,right,confirm,record,counts)
+    if settings['recover']:
+        from detection import silent
+        spans=[(a,b) for a,b in silent(map(pf.interval,result),offset,hi) if b-a>=settings['gap']*1000]
+        windows=[pair for a,b in spans for pair in wr.grid(a,b,12000) if pair[1]-pair[0]>=500]
+        counts['enhanced windows']=len(windows)
+        log(f'Enhanced whisper recovery | {len(windows)} windows')
+        enhanced=scan(audio,offset,kotoba,'enhanced',windows,record,counts,1700,True)
+        wr.recover(result,left,right,spans,enhanced,confirm,record,counts)
+    counts['final split confirmations']=sum(r['evidence']=='split confirmation' for r in result)
     counts['final cues']=len(result)
     counts['final single for review']=sum(r['evidence']=='single model for review' for r in result)
     counts['final reading matches']=sum(bool(r.get('approx')) for r in result)

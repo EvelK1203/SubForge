@@ -1,4 +1,33 @@
-EvelK Local Subtitles 1.7.3 | Windows x64
+EvelK Local Subtitles 1.7.4 | Windows x64
+
+MAXIMUM ACCURACY 1.7.4
+Extract all files together into a new folder. Launch Start.cmd. Existing
+models and the Python environment can be reused. No new downloads are
+required for a working 1.7.3 installation. Standard and Enhanced are unchanged.
+
+Use Maximum Accuracy with Rescan long gaps enabled. Set Gap to 20 seconds
+for a first test. The initial quiet search still caps the gap threshold at
+5 seconds. After reconciliation, gaps at least as long as the selected
+Gap setting receive an extra Kotoba pass on locally filtered audio. Turning
+off Rescan long gaps disables both recovery searches. Shorter thresholds
+can increase processing time. Keep Limit Kotoba unchecked for full coverage.
+
+Quiet and full Kotoba windows follow the movie clock. Edges, speech
+detection and context can still differ between previews and full runs.
+A word-timed sentence can be confirmed using two or three consecutive
+segments covering its wording. Only the original sentence is retained.
+The additional pass uses mild spectral noise reduction, speech emphasis
+and local gain. It never modifies the movie or replaces accepted cues.
+Extra lines require supporting recognition on the unfiltered pass or a
+shifted recheck. The recheck can use the same model, so errors remain
+possible. Translation guidance addresses short replies and ambiguous idioms.
+
+Check Speech JSONL for split evidence and enhanced confirmation events.
+Maximum summary includes enhanced windows and final split confirmations.
+The review JSON flags new recoveries for spot checks. Maximum jobs have
+a new cache signature so earlier results are preserved.
+
+PREVIOUS RELEASE NOTES
 
 MAXIMUM ACCURACY RECOGNITION UPDATE
 Extract the entire ZIP into a fresh folder, including vendor. Run Start.cmd.
