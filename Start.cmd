@@ -36,10 +36,16 @@ if exist "%CUDA_LIB%\cublas64_12.dll" goto engine
 "%PY%" -c "import tkinter,faster_whisper,ctranslate2,imageio_ffmpeg;print(imageio_ffmpeg.get_ffmpeg_exe())" || goto fail
 echo ready>"%ENV%\ready.txt"
 :run
+if /i "%~1"=="--kotoba" goto kotoba
 if /i "%~1"=="--prepare" goto prepare
 set "HF_HUB_OFFLINE=1"
 set "HF_HUB_DISABLE_TELEMETRY=1"
 "%PY%" -u local.py %*
+goto end
+:kotoba
+echo Downloading optional Japanese Kotoba model...
+"%PY%" -c "from faster_whisper.utils import download_model;print(download_model('kotoba-tech/kotoba-whisper-v2.0-faster'))" || goto fail
+echo Kotoba ready.
 goto end
 :prepare
 set "OLLAMA_HOST=127.0.0.1:11434"

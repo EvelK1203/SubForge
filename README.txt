@@ -1,71 +1,75 @@
-EvelK Local Subtitles 1.2 | Windows x64 | Local translation edition
+EvelK Local Subtitles 1.3 | Windows x64
 
-First use
-1. Extract to a new folder. Leave the 1.0 and 1.1 environments in place.
-   The launcher reuses 1.1 and the CUDA libraries if available.
-2. Install and start Ollama for Windows from https://ollama.com/download/windows
-   For extra isolation set the Windows user environment variable
-   OLLAMA_NO_CLOUD to 1, then quit and restart Ollama. This applies to
-   your entire Ollama installation. See https://docs.ollama.com/faq
-3. Run Prepare Models.cmd with internet access. This installs missing
-   prerequisites, downloads qwen3:14b (9.3 GB) and caches Faster-Whisper
-   Large-v3 (about 3 GB if missing). Wait for "Local models ready".
-   Allow 25 GB free for a fresh install. If prompted, allow Python 3.11.
-   On an existing installation previously downloaded files may be reused.
-4. Disconnect the internet if desired. Leave Ollama running. Open Start.cmd.
-   The translation program uses only the local service 127.0.0.1:11434
-   and local model files. No API key, cloud drive or external inference.
-   Use local folders if you do not want cloud sync or NAS traffic.
+UPGRADE FROM 1.2
+Extract this ZIP into a new folder. Keep existing 1.0 and 1.1 runtime folders.
+Start Ollama, then run Start.cmd. Existing Large-v3 and Qwen3 14B downloads
+are reused. For optional Japanese Kotoba-Whisper v2.0, run Prepare Kotoba.cmd
+once online before selecting it. No new model is required for English output
+from Japanese SRTs. No paid service, API key or media upload is required.
 
-Quick test
-Select a movie and check Preview to test five minutes. Select the Japanese
-audio track by its position among audio tracks (1 = first). Or select a
-Japanese .ja.srt or .jp.srt directly to process all of it without the movie.
-Input SRT must be UTF-8, numbered, non-overlapping with comma milliseconds.
-Do not select both a movie and its own transcript in the same job.
-Select multiple files for batch processing. Console shows progress.
-Classic.cmd retains the previous direct Whisper workflow and folder mode.
+FIRST INSTALL ONLY
+Install Ollama from https://ollama.com/download/windows and start it.
+Run Prepare Models.cmd online. It can offer Python 3.11 using winget and
+installs the runtime, Large-v3 and Qwen3 14B. Allow 25 GB for a fresh install.
+If necessary install Python 3.11 x64 with Tk and the launcher. Update NVIDIA
+drivers and Microsoft VC++ x64 runtime if CUDA or DLL errors occur.
+Start.cmd uses the local server at 127.0.0.1:11434 and offline model loading.
+After prep you can disconnect. To disable Ollama cloud features globally,
+set user environment variable OLLAMA_NO_CLOUD=1 and restart Ollama.
+Store files locally if you do not want network-share or cloud folder traffic.
 
-How it works
-All selected movies are transcribed first with 1.1 speech detection and
-filtering, then the speech model is released. The Ollama translation pass
-uses 10 cues plus up to three prior and two following cues as context.
-The model sees subtitle text and timing only. It has no image or audio
-access and cannot restore missing speech or verify the speaker.
-Real short phrases can be misclassified. Try Sensitive with quiet speech.
-Source timing is preserved for retained cues. Existing Japanese SRTs pass
-through the same text filters as new transcripts. English is wrapped at
-42 characters. Long lines and fast reading speeds are flagged for review,
-not forcibly deleted. Output may contain [unclear] or incorrect guesses.
+TRANSLATION
+Open Start.cmd. Select one or more MP4s or Japanese UTF-8 SRTs, or drop
+them on the launcher. Do not mix a movie with a transcript of the same name.
+Enter preview minutes from the start, e.g. 0.5, 2.5 or 15. Use 0 for full.
+Range 1 second to 1440 minutes, rounded to seconds. Previews produce SRTs
+only. A cue crossing the end of an SRT preview is trimmed at that time.
+A preview with no detected dialogue may not produce a file.
+For MP4 choose the audio track by position (1 = first). Large-v3 is default.
+Compare models using the same MP4 preview. SRT input bypasses both speech
+models and voice detection. Sensitive helps soft speech but may admit noise.
+Classic.cmd offers the direct Whisper mode with folder processing and CPU.
+Classic uses Large-v3 only and has a separate preview minutes field.
 
-Files beside Movie.mp4
-Movie.local.ja.srt       New transcript, reused on subsequent runs
-Movie.local.en.srt       English translation with the same retained timings
-Movie.local.review.json Optional flagged text only, if there are flags
-Movie.local.progress.json  Temporary local checkpoint, removed on success
-Preview adds .preview before .local. Existing inputs are never overwritten.
-Choose the original input again to resume after a failure. Move earlier
-.local files aside to start over or change tracks or detection settings.
-If the original movie changes you MUST move the old local files aside.
-Run reports live in %LOCALAPPDATA%\EvelK\SubtitleReports and may contain
-file paths and text. The review file contains dialogue. Review it before
-sharing. Do not share logs or checkpoint files for routine text cleanup.
+QUALITY
+Second pass (on) reconsiders uncertain or suspicious cues in the same local
+Qwen model with wider context. It cannot hear missing words or see the movie.
+Dialogue only (off) removes likely nonverbal kana sounds. It can miss short
+actual responses. The normal filter also skips some mixed-script text and
+likely media captions. Check logs for skipped material, including possible
+false positives in multilingual dialogue. Repeated Japanese terms carry
+earlier examples across batches. Optional name hints apply to the batch.
+Use Japanese=English separated by semicolons, e.g. トーマ=Tōma;トウマ=Tōma
+Hints guide the model, not a guaranteed replacement.
+Review JSON (on) is saved only for flags. Long gaps and short/long display
+times alone are reported separately. Timing follows retained source cues.
+Use Open local reports for timings, GPU allocation if available, decisions
+and errors. ETA is per translation pass. Loading reports every 20 seconds.
+Reports and progress files can contain paths and dialogue.
 
-Optional manual cleanup
-Check Save flagged text before translation. Inspect the review JSON.
-If desired, give a trusted reviewer only selected entries with this request:
-"Use the Japanese and draft English to improve only clear translation
-errors. Skip uncertain lines. Return a plain JSON object mapping the
-original quoted cue numbers to single-line English corrections, with
-no markdown or commentary." Example format is {"7":"Are you tired?"}
-Save as UTF-8 .json. Check proposed changes before applying. In Start.cmd
-click Apply reviewed edits and choose the exact matching local English SRT
-and the corrections JSON. IDs refer to the generated English file, never
-the raw source. A new .edited.srt is written. No files are uploaded by
-this utility. Optional external services may consume their own credits.
+OUTPUT AND RESUME
+.v13 filenames separate new results from old files. Tags identify preview
+seconds, model, track and settings. New movie transcripts are saved before
+the extra translation filters. The English file may have fewer cues.
+Existing transcripts and English outputs are reused. Reselect the same
+input and settings after interruption to resume from .progress.json.
+Move matching outputs and progress files aside before replacing input with
+different content under the same name or requesting a fresh run.
+For optional manual text review share only selected .review.json entries.
+Ask for a JSON object mapping quoted English cue IDs to revised single-line
+English text, e.g. {"7":"Are you tired?"}. Check the edits before applying
+them to the matching generated English SRT. A separate edited copy is saved.
+Never use old edit IDs with a newer translation.
 
-Troubleshooting
-If CUDA fails, check NVIDIA drivers and the Visual C++ x64 Redistributable.
-Close GPU-heavy applications. "ollama ps" shows where Qwen is running.
-For a transcript-only test use an existing Japanese SRT. Check reports
-for failures. If models are missing rerun Prepare Models.cmd while online.
+MP4 EMBEDDING
+Enable automatic embedding for full movie jobs or select Embed existing SRT
+files now on the MP4 tab. Manual embedding requires no Ollama session or AI.
+Choose full English SRT and optionally Japanese. A new .subtitled.mp4 is
+created beside the movie. Allow free space for another copy. Originals and
+external SRTs remain intact. The original streams are copied, existing subs
+retained, new selectable tracks converted to mov_text. Formatting may change.
+English default is a player preference hint. If turned off the new English
+track is not explicitly marked default, but a player may still select it.
+Track checks and subtitle cue count verification run before publishing the
+new file. A pre-existing destination blocks saving. To embed an edited copy
+first move the earlier subtitled MP4 aside. Embedding does not fix sync.

@@ -39,7 +39,7 @@ def decode(exe, video, track, sample):
     import numpy as np
     args = [exe,'-nostdin','-v','error','-i',str(video),'-map',f'0:a:{track}']
     if sample:
-        args.extend(['-t','300'])
+        args.extend(['-t',str(sample)])
     p = subprocess.run(args+['-ac','1','-ar','16000','-f','s16le','pipe:1'],capture_output=True)
     if p.returncode or not p.stdout:
         raise ValueError(p.stderr.decode(errors='replace') or 'No audio found')
@@ -57,7 +57,7 @@ def jobs(paths, recurse, both, sample, compare=False):
             seen.add(movie)
             todo = []
             for code in (['en','ja'] if both else ['en']):
-                out = movie.with_suffix(('.v11' if compare else '')+('.preview' if sample else '')+'.'+code+'.srt')
+                out = movie.with_suffix(('.classic13' if compare else '')+(f'.preview{sample}s' if sample else '')+'.'+code+'.srt')
                 if out.exists() or (not compare and not sample and code=='ja' and movie.with_suffix('.jp.srt').exists()) or (not compare and not sample and code=='en' and movie.with_suffix('.srt').exists()):
                     print('Skipping existing subtitles for', movie, code)
                 else:
@@ -134,7 +134,7 @@ def recognize(model,audio,groups,code):
                        text=s.text,avg_logprob=s.avg_logprob,no_speech_prob=s.no_speech_prob,
                        compression_ratio=s.compression_ratio)
 
-def process(queue,track,sample,cpu,sensitive,cap,log):
+def process(queue,track,sample,cpu,sensitive,cap,log,engine='large-v3'):
     import ctranslate2, imageio_ffmpeg
     from faster_whisper import WhisperModel
     device='cpu'
@@ -147,7 +147,7 @@ def process(queue,track,sample,cpu,sensitive,cap,log):
         except (OSError,subprocess.SubprocessError):
             log('GPU name unavailable')
     mode='float16' if device=='cuda' else 'int8'
-    log(f'Faster-Whisper Large-v3 | {device} {mode} | track {track+1} | preview {sample} | sensitive {sensitive} | cap {cap}s')
+    log(f'Faster-Whisper {engine} | {device} {mode} | track {track+1} | preview {sample} | sensitive {sensitive} | cap {cap}s')
     success=failures=0
     model=None
     for i,(movie,outputs) in enumerate(queue,1):
@@ -162,12 +162,12 @@ def process(queue,track,sample,cpu,sensitive,cap,log):
                 log('No speech detected. Check track or try sensitive mode. No subtitles written.')
                 continue
             if model is None:
-                log('Loading model. First use downloads around 3 GB.')
+                log('Loading '+engine+' on '+device+' ...')
                 try:
-                    model=WhisperModel('large-v3',device=device,compute_type=mode,local_files_only=True)
-                except OSError:
-                    model=WhisperModel('large-v3',device=device,compute_type=mode)
-                log('Loaded on '+str(model.model.device))
+                    model=WhisperModel(engine,device=device,compute_type=mode,local_files_only=True)
+                except OSError as err:
+                    raise RuntimeError('Missing model. Run Prepare Models.cmd or Prepare Kotoba.cmd online first.') from err
+                log('Speech model loaded on '+str(model.model.device))
             for code,out in outputs:
                 log('Generating '+out.name)
                 rows=clean(recognize(model,audio,groups,code),code,cap,log)
@@ -195,7 +195,7 @@ def run(queue,*args):
             print(msg,flush=True)
             print(msg,file=f,flush=True)
         try:
-            log('EvelK 1.1 | '+str(datetime.datetime.now()))
+            log('EvelK 1.3 | '+str(datetime.datetime.now()))
             process(queue,*args,log)
         except BaseException:
             log(traceback.format_exc())
@@ -208,7 +208,7 @@ def main():
     import tkinter as tk
     from tkinter import ttk, filedialog, messagebox
     root = tk.Tk()
-    root.title('EvelK   /   Local Subtitles   1.1')
+    root.title('EvelK   /   Local Subtitles   1.3')
     root.configure(bg='#13283b')
     tk.Label(root,text='Japanese  →  English',font=('Segoe UI',19,'bold'),bg='#13283b',
              fg='white',pady=16).pack()
@@ -228,13 +228,16 @@ def main():
     status.set(str(paths[0]) if len(paths)==1 else f'{len(paths)} items selected')
     ttk.Label(frame,textvariable=status,wraplength=420).pack(anchor='w',pady=12)
     options = []
-    for label in ['Preview first 5 minutes only','Also create Japanese subtitles (second pass)',
+    for label in ['Also create Japanese subtitles (second pass)',
                   'Include subfolders','Force CPU processing (slower)',
-                  'Comparison copy (.v11) — keep previous subtitles',
+                  'Comparison copy (.classic13) — keep previous subtitles',
                   'Sensitive speech detection for quiet dialogue']:
         var = tk.BooleanVar()
         options.append(var)
         ttk.Checkbutton(frame,text=label,variable=var).pack(anchor='w',pady=3)
+    minutes=tk.StringVar(value='0')
+    ttk.Label(frame,text='Preview minutes (0 = full movie)').pack()
+    ttk.Entry(frame,textvariable=minutes,width=8).pack()
     cap = tk.StringVar(value='8')
     ttk.Label(frame,text='Maximum seconds per subtitle (0 = unlimited)').pack(anchor='w',pady=(10,3))
     ttk.Spinbox(frame,from_=0,to=30,textvariable=cap,width=5).pack(anchor='w')
@@ -255,7 +258,12 @@ def main():
         if not paths or not track.get().isdecimal() or not 1<=int(track.get())<=99:
             messagebox.showinfo('Check selection','Choose files or a folder and a valid track number.')
             return
-        config.extend([v.get() for v in options]+[int(track.get())-1,int(cap.get())])
+        try:
+            seconds=round(float(minutes.get())*60)
+            if not 0<=seconds<=86400 or (seconds==0 and float(minutes.get())!=0):raise ValueError()
+        except (ValueError,OverflowError):
+            messagebox.showerror('Preview','Enter 0 for full or 1 second to 1440 minutes.');return
+        config.extend([seconds]+[v.get() for v in options]+[int(track.get())-1,int(cap.get())])
         root.destroy()
     ttk.Button(frame,text='Create subtitles',command=start).pack(fill='x',ipady=5)
     root.mainloop()
