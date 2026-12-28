@@ -6,14 +6,24 @@ SubForge preserves the original **EvelK Local Subtitles** application. The lates
 
 [Download 1.8.8](https://github.com/EvelK1203/SubForge/archive/c4bb74e480a4978fcf6bbd7c67c424fd61163c35.zip) · [Browse every version](CHANGELOG.md)
 
-## Getting started
+## Documentation for 1.8.8
 
-1. Extract a release into its own local folder. Keep the vendor folder with the scripts.
-2. For a fresh installation, set up Python 3.11 x64 with Tk, a compatible NVIDIA CUDA environment and Ollama. Start Ollama and run **Prepare Models.cmd** with internet access for the initial downloads. Optional models have separate preparation scripts.
-3. Run **Start.cmd**. Select an MP4 or Japanese SRT. Preview a short passage before queuing full movies.
-4. Choose an English SRT, switchable subtitles or a hardcoded video. Check the results before replacing any originals. For unattended batches, enable **Open progress page when processing starts** in Advanced.
+| Guide | Start here for |
+|---|---|
+| [Installation guide](docs/INSTALL.md) | Windows setup, required and optional models, offline use, upgrades and troubleshooting |
+| [User guide](docs/USER-GUIDE.md) | Quick workflows, every settings tab, Classic mode, reports, recovery and playback |
+| [Roadmap](docs/ROADMAP.md) | Proposed releases, priorities and acceptance tests |
 
-Read the [current notes](README.txt) and [test plan](TESTS.txt). The [1.6.2 guide](EvelK-Local-Subtitles-1.6.2-Guide.pdf) describes an older interface.
+## First MP4 translation
+
+1. Extract the complete application into a fresh local folder. Keep the vendor folder with the scripts.
+2. Start Ollama. Run **Prepare Models.cmd**, then **Prepare Kotoba.cmd** for the default Maximum Accuracy profile. Alternatively choose Enhanced with Large-v3 if you prepared only the base models.
+3. Open **Start.cmd** and choose an MP4. Test a known conversation with External SRT. Reset **Full movie** before starting a complete job.
+4. To follow an unattended queue, enable **Advanced → Open progress page when processing starts**.
+
+For a Japanese SRT or an existing English subtitle, see the [lighter installation paths](docs/INSTALL.md#choose-the-work-you-want-to-do).
+
+The [historical notes](README.txt), [test plan](TESTS.txt) and [1.6.2 guide](EvelK-Local-Subtitles-1.6.2-Guide.pdf) reflect earlier stages of development. Use the guides above for 1.8.8 defaults and menu locations.
 
 ## History
 
