@@ -1,11 +1,43 @@
-EvelK Local Subtitles 1.8.5 | Windows x64
+EvelK Local Subtitles 1.8.6 | Windows x64
 
 Extract all files into a fresh folder and run Start.cmd. Keep the existing
 runtime, model downloads and cache. No new Python packages are required.
 Finish any interrupted Ultimate job in the old version before switching.
 Speech cache keys are unchanged. Ultimate translation jobs use a new key.
 
-CHANGES IN 1.8.5
+CHANGES IN 1.8.6
+Select your MP4 or SRT first. The Advanced tab has a selector for every
+input in a batch. Set confirmed spellings per input. Switching the title
+in the list or starting the run saves the current field. Clear the field
+and switch titles or run to forget a list. The old shared names field
+is ignored. Resuming an older queue uses saved per-input names only.
+Local lists live in %LOCALAPPDATA%\EvelK\MovieNames186 and are keyed by
+path, size and last modification time. A renamed file, replacement or
+separate Japanese SRT may need its own entries. No names ship preloaded.
+
+Ultimate can correct a single known name substituted for another when
+the Japanese target identifies exactly one confirmed name. Check the
+name_before field in Review. The app cannot establish speaker identity.
+Likely rhetorical Japanese endings get a softer check. This does not
+verify translation accuracy. A failed long translation can receive an
+English-only shortening retry before the existing two-line fallback.
+
+Under Quality, enable Recheck suspicious audio. Set its per-movie limit
+on Advanced. The default is 60. Set 0 to scan all eligible existing cues.
+The optional Listen for quiet speech in gaps setting runs separately.
+It defaults off. It uses the Speech gap threshold and scans gaps within
+the requested range, up to the last timed subtitle for an unbounded run.
+It checks the original and a gain-adjusted reading with local Large-v3.
+Only matching, time-aligned Japanese text that passes filters is added.
+Review the results, as two passes can agree on a mistake. The original
+Japanese cache and Japanese sidecar are unchanged. New lines are visible
+in English and flagged in Review. Both features are for Ultimate MP4
+translation and use the selected audio track even with cached speech.
+An empty transcript cannot supply a normal cached preview. Include
+existing dialogue on both sides of a gap. Scanning long gaps adds time.
+The batch summary counts names, quiet recoveries and rhetorical tags.
+
+PREVIOUS CHANGES IN 1.8.5
 Ultimate screens changes in speaker and ownership during revision. A
 blocked change preserves the draft for review. This cannot establish the
 speaker when Japanese omits the subject. Scene terms for the chaser in
@@ -65,7 +97,7 @@ the candidate against adjacent lines. Look for Focused review in the Local
 report and focused entries in the Dual audit. Verify flagged names manually.
 
 Under Quality, Recheck suspicious audio is optional and starts off. It reads
-the selected MP4 track even on a speech cache hit. Up to 60 selected cues
+the selected MP4 track even on a speech cache hit. By default up to 60 selected cues
 per movie get two short, differently padded Large-v3 passes. The isolated
 worker needs the existing local model and can add load time. It uses CPU
 when CUDA is unavailable. A failure leaves the original text available.
@@ -119,10 +151,10 @@ differ from output IDs after filtering. A kept line can still be wrong.
 The audit contains dialogue and file paths. It stays in the local reports
 folder. Primary translations and review decisions are checkpointed.
 
-Quality > Confirmed names accepts Japanese=English pairs separated by
+Advanced > Confirmed names accepts Japanese=English pairs separated by
 semicolons. Include aliases explicitly. Full names take precedence over
 overlapping aliases. Use spellings appropriate for the current movie.
-The field is remembered, so clear it before another title. Missing confirmed
+The field is remembered for that input. Missing confirmed
 names get a targeted retry and unresolved mismatches are flagged. An
 unmatched name is never blindly inserted into an unrelated sentence.
 
@@ -659,7 +691,7 @@ Dialogue only (off) removes likely nonverbal kana sounds. It can miss short
 actual responses. The normal filter also skips some mixed-script text and
 likely media captions. Check logs for skipped material, including possible
 false positives in multilingual dialogue. Repeated Japanese terms carry
-earlier examples across batches. Optional name hints apply to the batch.
+earlier examples across batches. Manual name lists are per input.
 Use Japanese=English separated by semicolons, e.g. トーマ=Tōma;トウマ=Tōma
 Hints guide the model, not a guaranteed replacement.
 Review JSON (on) is saved only for flags. Long gaps and short/long display

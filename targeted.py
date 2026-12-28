@@ -15,7 +15,7 @@ def risks(t,info):
         flags.append('weak conflicting speech')
     return flags
 
-def select(rows,meta,log=None):
+def select(rows,meta,log=None,limit=60):
     jobs=[]
     for a,b,t in rows:
         flags=risks(t,meta.get(a,{}))
@@ -23,8 +23,8 @@ def select(rows,meta,log=None):
             meta[a]=dict(meta.get(a,{}),checks=flags)
             if 450<=b-a<=20000:jobs.append((a,b))
     jobs.sort(key=lambda ab:('unusual quantity' not in meta[ab[0]]['checks'],'possible speaker change' not in meta[ab[0]]['checks'],ab[0]))
-    if log and len(jobs)>60:log(f'Targeted audio | {len(jobs)} eligible, capped at 60')
-    return jobs[:60]
+    if log:log(f'Targeted audio | {len(jobs)} eligible | limit {limit or "unlimited"}')
+    return jobs[:limit] if limit else jobs
 
 def listen(model,audio,base,a,b):
     import numpy as np
@@ -49,24 +49,29 @@ def worker(folder):
     import ctranslate2,imageio_ffmpeg
     from faster_whisper import WhisperModel
     from subtitles import decode
-    movie,track,jobs=json.loads((folder/'job.json').read_text(encoding='utf8'))
+    movie,track,jobs,gaps=json.loads((folder/'job.json').read_text(encoding='utf8'))
     gpu=ctranslate2.get_cuda_device_count()>0
     model=WhisperModel('large-v3',device='cuda' if gpu else 'cpu',compute_type='float16' if gpu else 'int8',local_files_only=True)
-    for a,b in jobs:
+    import quiet_scan
+    gap_set=set(map(tuple,gaps))
+    for a,b in jobs+gaps:
         try:
             base=max(0,a-1000)
             audio=decode(imageio_ffmpeg.get_ffmpeg_exe(),movie,track,(b+1000-base)/1000,base/1000)
-            result=dict(readings=listen(model,audio,base,a,b))
+            if (a,b) in gap_set:result=dict(hits=quiet_scan.verify(model,audio,base,a,b))
+            else:result=dict(readings=listen(model,audio,base,a,b))
         except (ValueError,RuntimeError,OSError) as exc:result=dict(error=str(exc)[:160])
         (folder/f'{a}.json').write_text(json.dumps(result),encoding='utf8')
 
-def recheck(movie,track,jobs,meta,log):
-    if not jobs:return
+def recheck(movie,track,jobs,meta,log,gaps=None):
+    gaps=gaps or []
+    if not jobs and not gaps:return []
+    if gaps:log(f'Quiet gap recovery | {len(gaps)} windows | original and gain adjusted')
     log(f'Targeted audio | {len(jobs)} cues | two Large-v3 windows per cue')
     with tempfile.TemporaryDirectory() as td:
         root=Path(td)
-        (root/'job.json').write_text(json.dumps([str(movie.absolute()),track,jobs]),encoding='utf8')
-        proc=subprocess.run([sys.executable,'-u',str(Path(__file__).resolve()),td],capture_output=True,timeout=1800)
+        (root/'job.json').write_text(json.dumps([str(movie.absolute()),track,jobs,gaps]),encoding='utf8')
+        proc=subprocess.run([sys.executable,'-u',str(Path(__file__).resolve()),td],capture_output=True,timeout=max(1800,30*(len(jobs)+len(gaps))))
         if proc.returncode:log('Targeted audio worker warning | '+proc.stderr.decode(errors='replace')[-400:])
         ok=matches=0
         for a,b in jobs:
@@ -82,6 +87,13 @@ def recheck(movie,track,jobs,meta,log):
                 matches+=1
                 meta[a]['audio_consensus']=reads[0]
         log(f'Targeted audio | {ok}/{len(jobs)} scanned | {matches} matching window pairs')
+
+        hits=[];failed=0
+        for a,b in gaps:
+            try:hits.extend(json.loads((root/f'{a}.json').read_text(encoding='utf8'))['hits'])
+            except (OSError,ValueError,KeyError):failed+=1
+        if gaps:log(f'Quiet gap recovery | {len(hits)} candidates | {failed} failed windows')
+        return [tuple(x) for x in hits]
 
 def scene(rows,i):
     l,r=ed.bounds(rows,i)

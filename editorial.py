@@ -14,7 +14,12 @@ def groups(rows,groups):
                 part=[]
             part.append(i)
         if part:yield part
+def rhetorical(ja):
+    # Only soften sentence-final tags with positive cues. Standalone denials
+    # and internal negatives still need a polarity check.
+    return bool(re.search(r'(?:言ってる|そう|どうでもいい|一番|[0-9０-９一二三四五六七八九十]+人|だろう|いい|ある|できる|てる)(?:なん|ん)?じゃない(?:ですか|か|の|よね)?[？！!?。]*$',ja))
 def polarity(ja,en):
+    if rhetorical(ja):ja=re.sub(r'じゃない(?:ですか|か|の|よね)?[？！!?。]*$','',ja)
     ja=re.sub('すいません|すみません|済みません','',ja)
     return bool(re.search('聞いてない|していない|じゃない|いません|ませんでした|できない|知らない|わからない|分からない',ja) and
                 not re.search(r"(?i)\b(no|not|never|nothing|nobody|none|without|neither|cannot|hardly|unaware|impossible)\b|n['’]t\b",en))
@@ -27,7 +32,7 @@ def polish(t):
     return t
 def priority(reasons):
     if any(x in reasons for x in ('unsupported quantity','unusual quantity','unresolved translation','possible false caption','possible missing negative','repeated sentence','check locked name')):return 'high'
-    if any(x in reasons for x in ('perspective protected','wide line','short page','check scene term','audio alternative used','unusual phrase','weak conflicting speech','focused review incomplete','possible speaker change','dual review incomplete','uncertain','check recognition','fast','long','check transcript','possible phonetic Japanese','AI confirmation','single model for review')):return 'review'
+    if any(x in reasons for x in ('quiet gap recovery','confirmed name corrected','perspective protected','wide line','short page','check scene term','audio alternative used','unusual phrase','weak conflicting speech','focused review incomplete','possible speaker change','dual review incomplete','uncertain','check recognition','fast','long','check transcript','possible phonetic Japanese','AI confirmation','single model for review')):return 'review'
     return 'info'
 
 def required(ja,names):

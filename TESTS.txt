@@ -1,4 +1,30 @@
-1.8.5 | Recommended verification
+1.8.6 | JUQ-377 verification
+
+Choose the original MP4. Use Ultimate Accuracy, sensitivity 70, gap 20,
+enhanced recovery and AI denoising on, Limit Kotoba off, Dual review and
+Recheck suspicious audio on. Save review reports. On Cache choose New
+translation using cached speech. On Advanced choose the movie, set the
+limit to 0 and enable Listen for quiet speech in gaps. Paste these aliases
+for this movie only. Adjust if the Japanese transcript spells names differently.
+
+ユナ=Yuna;ゆな=Yuna;ゆうな=Yuna;サラ=Sara;サラン=Sara;サトシ=Satoshi;さとし=Satoshi
+
+Test 1. Start 2:23:00 and duration 5:00. Look for Quiet gap recovery
+in the Local log. Listen around 2:25:35. A rejected candidate may mean
+the two passes disagreed. Check any recovered lines against the audio.
+
+Test 2. Full movie with the same settings. Select New translation using
+cached speech again. Check 26:40, 46:14 and 52:16 for Sara and 4:12
+and 23:52 for Yuna. Check quality counts, shortening retries and the
+review report. An unlimited recheck does not force recovery of a line.
+
+For a batch test select two different files. Change the list on one,
+switch to the second and back. Check that each list is independent.
+Keep Local, Review, Dual and the final SRT. Info is optional.
+
+Earlier regression tests follow. Confirmed names are now on Advanced.
+
+1.8.5 | Prior verification
 Run a fresh translation of a familiar cached movie with Ultimate Accuracy.
 Keep the same confirmed names and settings as the prior run. Open local
 reports and compare the Quality line, Review and Info counts and Dual

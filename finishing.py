@@ -63,7 +63,8 @@ def quality(en,flags,stats):
                 fast=sum(len(t.replace('\n',' '))>12 and len(t)*1000>21*(b-a) for a,b,t in en),
                 over_width=sum(any(len(s)>42 for s in t.splitlines()) for _,_,t in en),
                 split=stats.get('paginated',0),shortened=stats.get('shortened',0),
-                perspective=stats.get('perspective blocks',0),terms=stats.get('term corrections',0))
+                perspective=stats.get('perspective blocks',0),terms=stats.get('term corrections',0),
+                names=stats.get('name corrections',0),quiet=stats.get('gap recoveries',0),rhetorical=stats.get('rhetorical tags',0))
 
 def excerpt(path,start,seconds):
     if not seconds:raise ValueError('Enter a preview duration first.')

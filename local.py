@@ -1,6 +1,7 @@
 """Japanese transcription + offline, contextual translation. No automatic uploads."""
 import os, sys, json, re, time, hashlib, traceback, textwrap, datetime, http.client
 from pathlib import Path
+import movie_names, quiet_scan
 import quality as qc, readings, finishing
 import library_cache as lc, editorial, isolation
 import second_opinion as opinion, targeted
@@ -201,6 +202,7 @@ def glossary(value):
     for pair in value.split(';'):
         if not pair.strip():continue
         ja,sep,en=pair.partition('=')
+        if ja.strip()=='__per_input__':raise ValueError('Use a Japanese name as the key.')
         if not sep or not ja.strip() or not en.strip():raise ValueError('Use Japanese=English separated by semicolons')
         names[ja.strip()]=en.strip()
     return names
@@ -257,7 +259,7 @@ def translate(rows,risk,checkpoint,log,names,second,meta,recheck,auto,metrics=No
     locks=dict(names) if profile==pf.ULTIMATE else {}
     dual=dual and profile==pf.ULTIMATE
     key=hashlib.sha256((MODEL+SYSTEM+str(names)+srt(rows)+str((second,recheck,auto))).encode()).hexdigest()
-    if profile!=pf.STANDARD:key+=profile+('-175' if profile==pf.MAXIMUM else ('-185-dual' if dual else '-185') if profile==pf.ULTIMATE else '')
+    if profile!=pf.STANDARD:key+=profile+('-175' if profile==pf.MAXIMUM else ('-186-dual' if dual else '-186') if profile==pf.ULTIMATE else '')
     state=cp.load(checkpoint,key,len(rows),log)
     log('Local checkpoint '+str(cp.slots(checkpoint)[0]))
     if 'glossary' not in state:
@@ -394,6 +396,7 @@ def translate(rows,risk,checkpoint,log,names,second,meta,recheck,auto,metrics=No
         # Manual spellings override automatic full-name suggestions.
         hints={k:v for k,v in names.items() if len(v.split())>=2 and not any(m in k or k in m for m in locks)}
         checks={**hints,**locks}
+        movie_names.protect(rows,done,locks)
         if 'locks_checked' not in state:
             # Re-ask for missing full names and explicit names. Never insert a name at an arbitrary location.
             for i,(a,b,t) in enumerate(rows,1):
@@ -419,6 +422,7 @@ def translate(rows,risk,checkpoint,log,names,second,meta,recheck,auto,metrics=No
             metrics['audio_readings']=dict(collections.Counter(meta[a]['reading_decision'] for a,_,_ in rows if 'reading_decision' in meta.get(a,{})))
         if dual:
             opinion.run(rows,risk,meta,checks,state,api,save_progress,log,metrics)
+        movie_names.protect(rows,done,locks)
         for i,(a,_,t) in enumerate(rows,1):
             item=done[str(i)]
             fixed=finishing.terminology(meta.get(a,{}).get('scene_terms',{}),item['en'])
@@ -463,6 +467,15 @@ def assemble(rows,done,risk,log,meta,names,adjust,limit,profile=pf.STANDARD):
         if info.get('evidence')=='offset confirmed':reasons.append('offset confirmation')
         if info.get('evidence') in ('split confirmation','enhanced confirmation'):reasons.append(info['evidence'])
         if profile==pf.ULTIMATE:
+            if item.get('name_before'):
+                reasons.append('confirmed name corrected')
+                stats['name corrections']+=1
+            if info.get('evidence')=='quiet gap agreement':
+                reasons.append('quiet gap recovery')
+                stats['gap recoveries']+=1
+            if editorial.rhetorical(ja):
+                reasons.append('possible rhetorical question')
+                stats['rhetorical tags']+=1
             if item.get('before_terms'):
                 reasons.append('scene terminology applied')
                 stats['term corrections']+=1
@@ -522,7 +535,7 @@ def assemble(rows,done,risk,log,meta,names,adjust,limit,profile=pf.STANDARD):
             if why:
                 flags.append(dict(id=len(out),ja=ja,en=txt.replace('\n',' '),reason=why,start=stamp(left),recognition=info))
                 if profile==pf.ULTIMATE:flags[-1].update(source_id=i,source_start=stamp(a))
-                for field in ('before_terms','perspective_block','focused','dual'):
+                for field in ('name_before','before_terms','perspective_block','focused','dual'):
                     if field in item:flags[-1][field]=item[field]
                 if 'unsupported_number' in item:flags[-1]['rejected_draft']=item['unsupported_number']
     if profile==pf.ULTIMATE:
@@ -588,6 +601,7 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
         if any(opinion.REVIEWER in (x.get('name'),x.get('model')) for x in api('ps')['models']):
             opinion.release(api,opinion.REVIEWER)
         log('Dual review enabled | Qwen primary, Gemma second opinion, Qwen verification')
+    books=names
     pending=[];seen=set();temporary=set();preview_meta={}
     keep=settings['only'] or settings.get('save_ja',False)
     need_embed=embed and japanese and not (seconds or start)
@@ -599,10 +613,11 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
             tag=(f'.preview-{start}-{seconds or "end"}' if start or seconds else '')
             stem=p.stem if movie else re.sub(r'\.v1[0-4]\.(?:large|kotoba)\.a[0-9]+\.(?:v[0-9]+|raw)(?:\.r[0-9]+)?$','',base(p))
             root=p.parent/(stem+tag)
-            opts=[seconds,track,engine,dialogue,second,names,export]
+            names=movie_names.resolve(books,p)
+            opts=[seconds,track,engine,dialogue,second,names,export,'186']
             if profile!=pf.STANDARD:
                 variant='enhanced' if profile==pf.ENHANCED else ('max-targeted' if settings.get('adaptive') and movie else 'max')
-                opts.append('ultimate-185' if profile==pf.ULTIMATE else variant+('-175' if profile==pf.MAXIMUM else ''))
+                opts.append('ultimate-186' if profile==pf.ULTIMATE else variant+('-175' if profile==pf.MAXIMUM else ''))
             prefix=qc.output_stem(p,root,{k:v for k,v in settings.items() if k not in ('open','only','save_ja','mkv','burn','profile','adaptive','cache','fresh')},opts,keep or not movie)
             src=Path(prefix+'.ja.srt') if movie else p
             # v1.5 kept transcripts beside the source. Only reuse a matching
@@ -663,6 +678,7 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
         job=dict(name=p.name,status='FAILED',detail='No English output',events=[])
         results.append(job)
         try:
+            names=movie_names.resolve(books,p)
             jobstart=time.monotonic()
             log('Input '+str(src))
             if not out.exists():
@@ -682,19 +698,25 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
                     cleaned=clean([dict(start=a/1000,end=b/1000,text=t) for a,b,t in data],'ja',0,log)
                     data=[(round(r['start']*1000),round(r['end']*1000),r['text']) for r in cleaned]
                 rows,risk=screen(data,dialogue,log)
-                if not rows:
+                retained=len(rows)
+                if not rows and not settings.get('quiet_scan'):
                     job['detail']='No retained dialogue. Check track, preview length or sensitivity.';log(job['detail']);continue
                 if profile==pf.ULTIMATE:
-                    windows=targeted.select(rows,meta,log if settings.get("target_audio") else None)
-                    if windows and p.suffix.lower()=='.mp4' and settings.get('target_audio'):
+                    windows=targeted.select(rows,meta,log if settings.get("target_audio") else None,settings.get('audio_limit',60))
+                    if not settings.get('target_audio'):windows=[]
+                    gaps=list(quiet_scan.gaps(rows,lo,hi,settings.get('gap',20))) if settings.get('quiet_scan') else []
+                    if (windows or gaps) and p.suffix.lower()=='.mp4':
                         import subprocess
                         with status('Targeted audio recheck',log):
                             try:
                                 if any(MODEL in (m.get('name'),m.get('model')) for m in api('ps')['models']):
                                     opinion.release(api,MODEL)
-                                targeted.recheck(p,track,windows,meta,log)
+                                hits=targeted.recheck(p,track,windows,meta,log,gaps)
+                                rows,risk=quiet_scan.merge(rows,risk,meta,hits,log)
                             except (OSError,ValueError,RuntimeError,KeyError,subprocess.SubprocessError) as exc:
                                 log('Targeted audio unavailable, retaining transcript | '+str(exc)[:240])
+                    if not rows:
+                        job['detail']='No retained dialogue after gap scan';log(job['detail']);continue
                     rows=readings.prepare(rows,meta,names,log)
                 if rows:
                     with status(f'Stage 2 | Loading {MODEL} into memory',log):
@@ -722,7 +744,7 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
                 if not en:
                     job['detail']='No usable English cues after filtering.';log(job['detail']);continue
                 counts=collections.Counter(reason for flag in flags for reason in flag['reason'])
-                summary=dict(source=str(p),profile=profile,retry_stats=metrics,japanese=total,filtered_before_translation=total-len(rows),
+                summary=dict(source=str(p),profile=profile,retry_stats=metrics,japanese=total,filtered_before_translation=total-retained,quiet_added=len(rows)-retained,
                     recovered_reviewed=reviewed,english=len(en),flagged=len(flags),reasons=dict(counts),
                     observations=stats,recovery_source=sum(x.get('origin')=='recovery' for x in recognition.values()),translation_stage_seconds=round(time.monotonic()-jobstart,1))
                 if profile==pf.ULTIMATE:
@@ -785,7 +807,7 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
 def main():
     import tkinter as tk
     from tkinter import ttk,filedialog,messagebox
-    root=tk.Tk();root.title('EvelK  /  Local Subtitles 1.8.5')
+    root=tk.Tk();root.title('EvelK  /  Local Subtitles 1.8.6')
     prefs=Path(os.environ['LOCALAPPDATA'])/'EvelK'/'subtitles16.json'
     prefs.parent.mkdir(parents=True,exist_ok=True)
     root.configure(bg='#12293b')
@@ -795,7 +817,10 @@ def main():
     count=tk.StringVar(value=f'{len(paths)} selected')
     def choose():
         files=filedialog.askopenfilenames(filetypes=[('MP4 or Japanese SRT','*.mp4 *.srt')])
-        if files:paths[:]=map(Path,files);count.set(f'{len(paths)} selected');update_sizes()
+        if files:
+            try:save_name_entry()
+            except (OSError,ValueError) as err:messagebox.showerror('Movie names',str(err));return
+            paths[:]=map(Path,files);count.set(f'{len(paths)} selected');update_sizes();load_titles()
     row=ttk.Frame(f);row.pack(fill='x')
     ttk.Button(row,text='Choose movies or Japanese SRTs',command=choose).pack(side='left')
     ttk.Label(row,textvariable=count).pack(side='right')
@@ -889,8 +914,42 @@ def main():
     adjust=option(quality,'Extend fast lines into available pauses',True)
     dialogue=option(quality,'Dialogue only (skip likely nonverbal sounds)')
     export=option(quality,'Save flagged text for optional review',True)
-    names=field(quality,'Confirmed names, e.g. トーマ=Tōma;トウマ=Tōma','')
-    ttk.Label(quality,text='Use the same spelling for variants of one name.\nReports and review files remain on your PC or share.').pack(anchor='w')
+    advanced=ttk.Frame(tabs,padding=12);tabs.add(advanced,text='Advanced')
+    ttk.Label(advanced,text='Confirmed names for this input').pack(anchor='w')
+    title=ttk.Combobox(advanced,state='readonly',width=42);title.pack(fill='x',pady=4)
+    names=field(advanced,'Japanese=English pairs separated by ;','')
+    active=[None]
+    def save_name_entry():
+        if active[0] is not None:
+            glossary(names.get())
+            movie_names.store(active[0],names.get())
+    def switch_title(*_):
+        try:
+            save_name_entry()
+            chosen=paths[title.current()] if title.current()>=0 else None
+            text=movie_names.load(chosen) if chosen else ''
+            active[0]=chosen;names.set(text)
+        except (OSError,ValueError) as err:
+            if active[0] in paths:title.current(paths.index(active[0]))
+            else:active[0]=None;names.set('');title.set('')
+            messagebox.showerror('Movie names',str(err))
+    def load_titles():
+        active[0]=None;names.set('')
+        title.configure(values=[f'{i+1}. {p.name}' for i,p in enumerate(paths)])
+        if paths:title.current(0)
+        switch_title()
+    def save_titles():
+        save_name_entry()
+        return {'__per_input__':{movie_names.key(p):glossary(movie_names.load(p)) for p in paths}}
+    title.bind('<<ComboboxSelected>>',switch_title)
+    load_titles()
+    ttk.Label(advanced,text='Select each input to edit its own list. Clear the field to forget it.\nChanges save on title switch or Run locally.').pack(anchor='w')
+    ttk.Separator(advanced).pack(fill='x',pady=10)
+    ttk.Label(advanced,text='Ultimate Accuracy • MP4 translation only').pack(anchor='w')
+    audio_limit=field(advanced,'Suspicious audio limit per movie (0 = unlimited)','60')
+    quiet_scan_on=option(advanced,'Listen for quiet speech in gaps (extra processing)',False)
+    ttk.Label(advanced,text='Uses the gap duration on Speech. Works with cached transcripts.').pack(anchor='w')
+    ttk.Button(quality,text='Movie names and audio limits → Advanced',command=lambda:tabs.select(advanced)).pack(fill='x')
     mkv=option(media,'Use MKV with SRT for Kodi (off = MP4)')
     ttk.Label(media,text='For automatic embedding choose Embedded subtitles above.').pack(anchor='w')
     japanese=option(media,'Include Japanese subtitles too')
@@ -973,7 +1032,7 @@ def main():
     ttk.Label(storage,text='Default: qwen3:14b. Other local models must support JSON output.').pack(anchor='w')
     fields=dict(target_audio=target_audio,dual_review=dual_review,ai=ai,cache_on=cache_on,translator=translator,profile=profile,adaptive=adaptive,mkv=mkv,save_ja=save_ja,recheck=recheck,auto=auto,adjust=adjust,open=openfolder,offset=offset,duration=minutes,track=track,level=level,bypass=bypass,
         recover=recovery,whisper=whisper,gap=gap,only=only,second=second,dialogue=dialogue,export=export,
-        names=names,output=mode,**stylevars,japanese=japanese,default=default)
+        audio_limit=audio_limit,quiet_scan_on=quiet_scan_on,output=mode,**stylevars,japanese=japanese,default=default)
     defaults={k:v.get() for k,v in fields.items()}
     def restore(values):
         if not isinstance(values,dict):return
@@ -1087,6 +1146,9 @@ def main():
                 if profile.get()==pf.ULTIMATE:
                     settings['ai']=ai.get() and recovery.get()
                     settings['target_audio']=target_audio.get() and not only.get()
+                    settings['audio_limit']=int(audio_limit.get())
+                    if settings['audio_limit']<0:raise ValueError('Use 0 for unlimited or a positive number.')
+                    settings['quiet_scan']=quiet_scan_on.get() and not only.get()
                     settings['dual']=dual_review.get() and not only.get()
                     if settings['dual'] and translator.get().strip()!=opinion.PRIMARY:
                         raise ValueError('Set the Cache tab model to qwen3:14b for dual review.')
@@ -1099,8 +1161,8 @@ def main():
             if not translator.get().strip():raise ValueError('Enter the installed model tag, for example qwen3:14b.')
             index=int(track.get())
             if not 1<=index<=99 or not paths:raise ValueError('Choose input files and an audio track from 1 to 99.')
-            config.extend([seconds,settings,index-1,export.get(),KOTOBA if model.current() and profile.get() not in pf.DUAL else 'large-v3',dialogue.get(),second.get(),glossary(names.get()),mode.get()==outputs[1],japanese.get(),default.get()])
-        except (ValueError,OverflowError) as exc:messagebox.showerror('Check settings',str(exc));return
+            config.extend([seconds,settings,index-1,export.get(),KOTOBA if model.current() and profile.get() not in pf.DUAL else 'large-v3',dialogue.get(),second.get(),save_titles(),mode.get()==outputs[1],japanese.get(),default.get()])
+        except (OSError,ValueError,OverflowError) as exc:messagebox.showerror('Check settings',str(exc));return
         persist()
         root.destroy()
     def resume_queue():
@@ -1109,6 +1171,8 @@ def main():
             remaining=[Path(x) for x in job['paths']]
             opts=job['config']
             if not messagebox.askyesno('Resume unfinished batch',f"Resume {len(remaining)} files with the saved options?\n{opts[1].get('profile')} • start {opts[1]['start']}s • duration {opts[0] or 'to end'}\n"+'\n'.join(p.name for p in remaining[:5])):return
+            if '__per_input__' not in opts[7]:
+                opts[7]={'__per_input__':{movie_names.key(p):glossary(movie_names.load(p)) for p in remaining}}
             paths[:]=remaining
             config.extend(opts)
             root.destroy()
@@ -1145,7 +1209,7 @@ def main():
                     dest=mux(*manual,log=log,mkv=manual_format[0])
                     if manual_open[0]:os.startfile(str(dest.parent))
                 else:
-                    log(f'Local Subtitles 1.8.5 | Start {config[1]["start"]}s | Duration {config[0] or "to end"} | {config[1]}')
+                    log(f'Local Subtitles 1.8.6 | Start {config[1]["start"]}s | Duration {config[0] or "to end"} | {config[1]}')
                     if not config[1].get('compare'):
                         remaining=list(paths)
                         lc.queue(remaining,config,log)

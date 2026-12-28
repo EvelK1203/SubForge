@@ -210,12 +210,18 @@ def refine(rows,meta,locks,state,api,model,save,log):
             new=v['first'].strip()
             if v['reply'].strip():new+=' | '+v['reply'].strip()
             event['candidate']=new[:180]
-            if finishing.oversize(new) or (split and not ed.dialogue(new)):
-                event['oversize_attempt']=new[:220]
-                shorter=prompt+' Condense to essentials. Limit each turn to 36 characters for two speakers or 72 total for one. Keep speaker perspective, numbers, names and the question. Remove filler only.'
-                v=recovery.ask(api,model,shorter,dict(payload,too_long=new),dict(first='string',reply='string',correct='boolean'))
-                new=v['first'].strip()+(' | '+v['reply'].strip() if v['reply'].strip() else '')
+            if (finishing.oversize(new) or (split and not ed.dialogue(new)) or
+                re.search('[ぁ-ヿ一-鿿]',new) or not new):
+                event['rejected_attempt']=new[:220]
+                # An English-only editing pass avoids copying Japanese back.
+                shorter="""Shorten the English subtitle. Return English only. Preserve speaker, pronouns, negation, numbers, required names and meaning. Never add dialogue. Remove filler and repetition. Use one line up to 68 characters, or two turns separated by | up to 36 characters each if two_turns is true. If a faithful edit is impossible, set confident=false."""
+                example=new if new and not re.search('[ぁ-ヿ一-鿿]',new) and not finishing.shift(t,old,new) else old
+                if split and '|' not in example:example=old
+                ans=recovery.ask(api,model,shorter,dict(english=example,required_names=list(payload['spellings'].values()),two_turns=bool(split or '|' in old)),dict(en='string',confident='boolean'))
+                new=clean(ans['en'])
+                v=dict(first=new,reply='',correct=ans['confident'])
                 event['candidate']=new[:180]
+                event['english_retry']=True
             issue=screen(done,i,payload,old,new,locks)
             if not issue and finishing.oversize(new):issue='length'
             if not issue and '?' in old and '?' not in new:issue='lost question'
