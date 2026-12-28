@@ -9,7 +9,7 @@ import checkpoints as cp
 import profiles as pf
 import hardsub, recovery as rescue
 from subtitles import save, stamp, clean
-from detection import clock, transcribe, threshold
+from detection import clock, transcribe
 MODEL='qwen3:14b'
 BATCH=10
 def api(endpoint,payload=None):
@@ -38,7 +38,10 @@ def ready():
         raise RuntimeError(f'Local model {MODEL} unavailable. Check the exact installed Ollama name.')
 
 def parse(p):
-    s=p.read_text(encoding='utf-8-sig').strip()
+    return parse_text(p.read_text(encoding='utf-8-sig'))
+
+def parse_text(text):
+    s=text.strip()
     rows=[]
     for block in re.split(r'\n[ \t]*\n+',s):
         lines=block.splitlines()
@@ -591,6 +594,37 @@ def compare(paths,seconds,settings,track,engine,log):
         log('Comparison report: '+str(dest))
     return run
 
+def plan_paths(p,seconds,settings,track,export,engine,dialogue,second,books,log,preview=None):
+    """Use the same job signature for read-only forecasts and actual reservations."""
+    profile=settings.get('profile',pf.STANDARD)
+    start=settings['start']
+    keep=settings['only'] or settings.get('save_ja',False)
+    temporary=False
+    movie=p.suffix.lower()=='.mp4'
+    if not movie and p.suffix.lower()!='.srt':raise ValueError('Choose MP4 or Japanese SRT')
+    tag=(f'.preview-{start}-{seconds or "end"}' if start or seconds else '')
+    stem=p.stem if movie else re.sub(r'\.v1[0-4]\.(?:large|kotoba)\.a[0-9]+\.(?:v[0-9]+|raw)(?:\.r[0-9]+)?$','',base(p))
+    root=p.parent/(stem+tag)
+    names=movie_names.resolve(books,p)
+    opts=[seconds,track,engine,dialogue,second,names,export,'186']
+    if profile!=pf.STANDARD:
+        variant='enhanced' if profile==pf.ENHANCED else ('max-targeted' if settings.get('adaptive') and movie else 'max')
+        opts.append('ultimate-186' if profile==pf.ULTIMATE else variant+('-175' if profile==pf.MAXIMUM else ''))
+    if settings.get('quiet_scan'):opts.append('gap188')
+    prefix=qc.output_stem(p,root,{k:v for k,v in settings.items() if k not in ('open','show_batch','only','save_ja','mkv','burn','profile','adaptive','cache','fresh')},opts,keep or not movie,preview)
+    src=Path(prefix+'.ja.srt') if movie else p
+    # v1.5 kept transcripts beside the source. Only reuse a matching
+    # job's transcript when its translation checkpoint is still present.
+    resume_ja=movie and src.is_file() and cp.exists(Path(prefix+'.progress.json'))
+    if resume_ja:log('Found saved Japanese transcript for resume: '+str(src))
+    if movie and not keep and not resume_ja:
+        cache=qc.reports().parent/'Working15'
+        if preview is None:cache.mkdir(parents=True,exist_ok=True)
+        src=cache/(qc.signature([str(Path(prefix).absolute()),p.stat().st_size,p.stat().st_mtime_ns])+'.ja.srt')
+        temporary=True
+    out=Path(prefix+'.en.srt')
+    return src,out,temporary
+
 def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names,embed,japanese,default):
     global MODEL
     MODEL=settings.get('translation_model','qwen3:14b')
@@ -601,12 +635,6 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
     if profile in pf.DUAL:engine='large-v3'
     log(f'Profile {profile} | local translator {MODEL}')
     dual=profile==pf.ULTIMATE and settings.get('dual',False) and not settings['only']
-    if not settings['only']:ready()
-    if dual:
-        opinion.check(api,MODEL)
-        if any(opinion.REVIEWER in (x.get('name'),x.get('model')) for x in api('ps')['models']):
-            opinion.release(api,opinion.REVIEWER)
-        log('Dual review enabled | Qwen primary, Gemma second opinion, Qwen verification')
     paths=list(dict.fromkeys(paths))
     monitor=batch_progress.Monitor(paths,log)
     if settings.get('show_batch'):
@@ -619,37 +647,24 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
     results=[]
     for p in paths:
         try:
-            movie=p.suffix.lower()=='.mp4'
-            if not movie and p.suffix.lower()!='.srt':raise ValueError('Choose MP4 or Japanese SRT')
-            tag=(f'.preview-{start}-{seconds or "end"}' if start or seconds else '')
-            stem=p.stem if movie else re.sub(r'\.v1[0-4]\.(?:large|kotoba)\.a[0-9]+\.(?:v[0-9]+|raw)(?:\.r[0-9]+)?$','',base(p))
-            root=p.parent/(stem+tag)
-            names=movie_names.resolve(books,p)
-            opts=[seconds,track,engine,dialogue,second,names,export,'186']
-            if profile!=pf.STANDARD:
-                variant='enhanced' if profile==pf.ENHANCED else ('max-targeted' if settings.get('adaptive') and movie else 'max')
-                opts.append('ultimate-186' if profile==pf.ULTIMATE else variant+('-175' if profile==pf.MAXIMUM else ''))
-            if settings.get('quiet_scan'):opts.append('gap188')
-            prefix=qc.output_stem(p,root,{k:v for k,v in settings.items() if k not in ('open','show_batch','only','save_ja','mkv','burn','profile','adaptive','cache','fresh')},opts,keep or not movie)
-            src=Path(prefix+'.ja.srt') if movie else p
-            # v1.5 kept transcripts beside the source. Only reuse a matching
-            # job's transcript when its translation checkpoint is still present.
-            resume_ja=movie and src.is_file() and cp.exists(Path(prefix+'.progress.json'))
-            if resume_ja:log('Found saved Japanese transcript for resume: '+str(src))
-            if movie and not keep and not resume_ja:
-                cache=qc.reports().parent/'Working15'
-                cache.mkdir(parents=True,exist_ok=True)
-                src=cache/(qc.signature([str(Path(prefix).absolute()),p.stat().st_size,p.stat().st_mtime_ns])+'.ja.srt')
-                temporary.add(src)
-            out=Path(prefix+'.en.srt')
+            src,out,is_temp=plan_paths(p,seconds,settings,track,export,engine,dialogue,second,books,log)
+            if is_temp:temporary.add(src)
             if out in seen:
                 monitor.finish(p,dict(status='OK',detail='Duplicate input skipped',reused=True));continue
             seen.add(out)
+            prefix=str(out)[:-len(".en.srt")]
             pending.append((p,src,out,Path(prefix+'.progress.json'),Path(prefix+'.review.json')))
         except (OSError,ValueError) as exc:
             log(f'Cannot prepare {p}: {exc}')
             results.append(dict(name=p.name,status='FAILED',detail=str(exc),events=[]))
             monitor.finish(p,results[-1])
+    if not settings['only'] and any(not out.exists() for _,_,out,*_ in pending):
+        ready()
+        if dual:
+            opinion.check(api,MODEL)
+            if any(opinion.REVIEWER in (x.get('name'),x.get('model')) for x in api('ps')['models']):
+                opinion.release(api,opinion.REVIEWER)
+            log('Dual review enabled | Qwen primary, Gemma second opinion, Qwen verification')
     for p,src,out,*_ in pending:
         if p.suffix.lower()!='.mp4' or src.exists() or (out.exists() and not keep and not need_embed):continue
         try:
@@ -838,11 +853,11 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
 def main():
     import tkinter as tk
     from tkinter import ttk,filedialog,messagebox
-    root=tk.Tk();root.title('EvelK  /  Local Subtitles 1.8.8')
+    root=tk.Tk();root.title('SubForge 1.8.9  |  EvelK')
     prefs=Path(os.environ['LOCALAPPDATA'])/'EvelK'/'subtitles16.json'
     prefs.parent.mkdir(parents=True,exist_ok=True)
     root.configure(bg='#12293b')
-    tk.Label(root,text='Japanese  →  English',font=('Segoe UI',17,'bold'),fg='white',bg='#12293b',pady=9).pack()
+    tk.Label(root,text='SubForge   •   Japanese  →  English',font=('Segoe UI',17,'bold'),fg='white',bg='#12293b',pady=9).pack()
     f=ttk.Frame(root,padding=14);f.pack(fill='both',expand=True)
     paths=[Path(x) for x in sys.argv[1:]]
     count=tk.StringVar(value=f'{len(paths)} selected')
@@ -955,13 +970,18 @@ def main():
             glossary(names.get())
             movie_names.store(active[0],names.get())
     def switch_title(*_):
+        chosen=None
         try:
             save_name_entry()
             chosen=paths[movie_picker.current()] if movie_picker.current()>=0 else None
             text=movie_names.load(chosen) if chosen else ''
             active[0]=chosen;names.set(text)
         except (OSError,ValueError) as err:
-            if active[0] in paths:movie_picker.current(paths.index(active[0]))
+            if isinstance(err,OSError) and chosen and not chosen.is_file():
+                active[0]=None;names.set('')
+                return
+            if isinstance(err,OSError):active[0]=None;names.set('')
+            elif active[0] in paths:movie_picker.current(paths.index(active[0]))
             else:active[0]=None;names.set('');movie_picker.set('')
             messagebox.showerror('Movie names',str(err))
     def load_titles():
@@ -969,9 +989,17 @@ def main():
         movie_picker.configure(values=[f'{i+1}. {p.name}' for i,p in enumerate(paths)])
         if paths:movie_picker.current(0)
         switch_title()
-    def save_titles():
-        save_name_entry()
-        return {'__per_input__':{movie_names.key(p):glossary(movie_names.load(p)) for p in paths}}
+    def save_titles(check=False):
+        if not check:
+            try:save_name_entry()
+            except OSError:
+                if active[0] is not None and active[0].is_file():raise
+        book={}
+        for p in paths:
+            try:book[movie_names.key(p)]=glossary(names.get() if p==active[0] else movie_names.load(p))
+            except OSError:
+                if p.is_file():raise
+        return {'__per_input__':book}
     movie_picker.bind('<<ComboboxSelected>>',switch_title)
     load_titles()
     ttk.Label(advanced,text='Select each input to edit its own list. Clear the field to forget it.\nChanges save on title switch or Run locally.').pack(anchor='w')
@@ -1167,8 +1195,8 @@ def main():
         manual.extend([Path(path),None,None,False]);root.destroy()
     ttk.Button(media,text='Check embedded tracks',command=inspect_file).pack(fill='x',pady=4)
     ttk.Button(media,text='Copy embedded MP4 tracks to MKV',command=convert).pack(fill='x')
-    def start():
-        if lc.queuefile().is_file() and not comparison.current():
+    def start(check=False):
+        if not check and lc.queuefile().is_file() and not comparison.current():
             if not messagebox.askyesno('Replace saved batch list?', 'Starting a new job replaces the unfinished file list. Individual translation checkpoints are kept. Continue?'):return
         try:
             seconds=clock(minutes.get())
@@ -1204,10 +1232,17 @@ def main():
             if not translator.get().strip():raise ValueError('Enter the installed model tag, for example qwen3:14b.')
             index=int(track.get())
             if not 1<=index<=99 or not paths:raise ValueError('Choose input files and an audio track from 1 to 99.')
-            config.extend([seconds,settings,index-1,export.get(),KOTOBA if model.current() and profile.get() not in pf.DUAL else 'large-v3',dialogue.get(),second.get(),save_titles(),mode.get()==outputs[1],japanese.get(),default.get()])
+            opts=[seconds,settings,index-1,export.get(),KOTOBA if model.current() and profile.get() not in pf.DUAL else 'large-v3',dialogue.get(),second.get(),save_titles(check),mode.get()==outputs[1],japanese.get(),default.get()]
         except (OSError,ValueError,OverflowError) as exc:messagebox.showerror('Check settings',str(exc));return
-        persist()
-        root.destroy()
+        inspect_batch(list(paths),opts,check)
+    def inspect_batch(items,opts,check=False,resuming=False):
+        import preflight
+        def accept():
+            if not resuming:persist()
+            paths[:]=items
+            config.extend(opts)
+            root.destroy()
+        preflight.dialog(root,items,opts,check,accept)
     def resume_queue():
         try:
             job=json.loads(lc.queuefile().read_text(encoding='utf8'))
@@ -1216,9 +1251,7 @@ def main():
             if not messagebox.askyesno('Resume unfinished batch',f"Resume {len(remaining)} files with the saved options?\n{opts[1].get('profile')} • start {opts[1]['start']}s • duration {opts[0] or 'to end'}\n"+'\n'.join(p.name for p in remaining[:5])):return
             if '__per_input__' not in opts[7]:
                 opts[7]={'__per_input__':{movie_names.key(p):glossary(movie_names.load(p)) for p in remaining}}
-            paths[:]=remaining
-            config.extend(opts)
-            root.destroy()
+            inspect_batch(remaining,opts,resuming=True)
         except FileNotFoundError:messagebox.showinfo('Resume','No unfinished batch saved.')
         except Exception as e:messagebox.showerror('Cannot restore batch',str(e))
     ttk.Button(storage,text='Resume unfinished batch',command=resume_queue).pack(fill='x',pady=10)
@@ -1231,7 +1264,10 @@ def main():
         try:
             revise(Path(src),apply_edits(Path(changes)));messagebox.showinfo('Saved','Edited copy saved beside the original.')
         except Exception as exc:messagebox.showerror('Could not apply edits',str(exc))
-    ttk.Button(f,text='Run locally',command=start).pack(fill='x',pady=12)
+    runbar=ttk.Frame(f)
+    runbar.pack(fill='x',pady=12)
+    ttk.Button(runbar,text='Check setup',command=lambda:start(True)).pack(side='left',fill='x',expand=True)
+    ttk.Button(runbar,text='Run locally',command=start).pack(side='left',fill='x',expand=True,padx=(6,0))
     ttk.Button(f,text='Apply reviewed edits to an English SRT',command=edits).pack(fill='x')
     folder=Path(os.environ['LOCALAPPDATA'])/'EvelK'/'SubtitleReports'
     folder.mkdir(parents=True,exist_ok=True)
@@ -1252,7 +1288,7 @@ def main():
                     dest=mux(*manual,log=log,mkv=manual_format[0])
                     if manual_open[0]:os.startfile(str(dest.parent))
                 else:
-                    log(f'Local Subtitles 1.8.8 | Start {config[1]["start"]}s | Duration {config[0] or "to end"} | {config[1]}')
+                    log(f'SubForge 1.8.9 | Start {config[1]["start"]}s | Duration {config[0] or "to end"} | {config[1]}')
                     if not config[1].get('compare'):
                         remaining=list(paths)
                         lc.queue(remaining,config,log)
@@ -1268,7 +1304,6 @@ def main():
             finally:log(f'Total elapsed {time.monotonic()-start_time:.1f} seconds')
 
 if __name__=='__main__':
-    import isolation
     isolation.disable_telemetry()
     sys.stdout.reconfigure(errors='replace')
     main()

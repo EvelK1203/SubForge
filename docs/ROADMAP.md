@@ -1,33 +1,27 @@
 # SubForge roadmap
 
-**Proposed priorities after 1.8.8 · December 2026**  
+**Proposed priorities after 1.8.9 · December 2026**  
 [Installation](INSTALL.md) · [User guide](USER-GUIDE.md) · [Release history](../CHANGELOG.md)
 
 The first goal is to queue a dozen movies, leave the PC overnight and know exactly which outputs are ready in the morning. The version numbers below are planning targets. No features listed here are shipped commitments or scheduled dates.
 
 ## What exists today
 
-Version 1.8.8 already has local transcription and translation, four profiles, batch progress, file-level resume, translation checkpoints, optional quiet-gap scanning, manual review, selectable subtitles and hardcoded copies. The proposed work builds on those capabilities. Keep normal media processing local, preserve original movies, and keep confirmed names optional.
+Version 1.8.9 includes preflight checks, local transcription and translation, four profiles, batch progress, file-level resume, translation checkpoints, optional quiet-gap scanning, manual review, selectable subtitles and hardcoded copies. The proposed work builds on those capabilities. Keep normal media processing local, preserve original movies, and keep confirmed names optional.
 
 ## Release sequence
 
 | Target | Priority | User outcome | Depends on |
 |---|---|---|---|
-| 1.8.9 | First | Discover setup or destination problems before leaving the PC | Existing launcher, model and output checks |
+| 1.8.9 | Released | Discover setup or destination problems before leaving the PC | Existing launcher, model and output checks |
 | 1.9.0 | High | Recover a long batch without repeating successful work | Reliable per-file checks and saved job state |
 | 1.9.1 | High | Keep a Kodi library tidy and verify the exported copy | Per-stage results from 1.9.0 |
 | 1.10.0 | Medium | Compare speech and translation changes on the same evidence | Repeatable test clips and versioned settings |
 | 2.0.0 | Longer term | Install, update and manage queues from a unified Windows app | Stable job formats and migration tests |
 
-## 1.8.9 — Check before running
+## 1.8.9 — Released
 
-- Add **Check setup** beside Run locally. Verify only the components required by the chosen input, profile and export. Show the exact preparation command for each missing model.
-- Show a batch summary before launch with the chosen time range, Japanese track, file count, model tags, output names and estimated disk requirements by destination.
-- Check per-file track availability and whether a small temporary file can be created, renamed and removed in the destination. Warn if the selection contains previously exported copies.
-- Explain expected reuse for each item. Distinguish finished English output, cached Japanese, partial recognition and a fresh job.
-- Warn when a saved preview, diagnostic or Japanese-only setting would prevent the expected full English result.
-
-**Ready when** a test queue containing a missing track, unavailable share, missing Kotoba model and saved preview identifies each problem before a long run. An SRT-only job must pass without speech models.
+[Check setup](USER-GUIDE.md#check-setup-and-launch) reviews selected tracks, local models, expected reuse, filenames and destination space. Launch and resume use the same checks. The main window and dashboard now display SubForge. Next priority is queue recovery.
 
 ## 1.9.0 — Unattended queue and recovery
 

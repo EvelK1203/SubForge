@@ -9,21 +9,27 @@ def reports():
 def signature(value):
     return hashlib.sha256(json.dumps(value,ensure_ascii=False,sort_keys=True).encode()).hexdigest()
 
-def output_stem(p,root,settings,options,keep=True):
+def output_stem(p,root,settings,options,keep=True,preview=None):
     """Reserve a short basename. Only resume jobs with matching inputs and options."""
     st=p.stat()
     key=signature([str(p.absolute()),st.st_size,st.st_mtime_ns,settings,options])
     index=reports()/'Jobs15'
-    index.mkdir(parents=True,exist_ok=True)
+    if preview is None:index.mkdir(parents=True,exist_ok=True)
     for n in range(10000):
         prefix=str(root)+('' if n==0 else '.v15' if n==1 else f'.v15-{n}')
         manifest=index/(signature(os.path.normcase(prefix))+'.txt')
+        if preview is not None and manifest in preview:
+            if preview[manifest]==key:return prefix
+            continue
         if manifest.exists():
             if manifest.read_text()==key:return prefix
             continue
         suffixes=['.en.srt','.review.json','.progress.json']
         if keep and p.suffix.lower()=='.mp4':suffixes+=['.ja.srt','.jp.srt']
         if any(Path(prefix+s).exists() for s in suffixes):continue
+        if preview is not None:
+            preview[manifest]=key
+            return prefix
         try:
             with manifest.open('x') as f:f.write(key)
             return prefix

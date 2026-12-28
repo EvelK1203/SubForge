@@ -94,9 +94,9 @@ def recognize(audio,offset,device,settings,record,log,primary_key=None):
         target=folder/'primary.json'
         if primary_key and not settings.get('fresh'):
             try:
-                doc=json.loads(lc.entry(primary_key).read_text(encoding='utf8'))
-                if doc['key']==primary_key and doc['checksum']==qc.signature([primary_key,doc['data']]):
-                    target.write_text(json.dumps(doc['data']),encoding='utf8')
+                data=lc.primary_data(primary_key)
+                if data is not None:
+                    target.write_text(json.dumps(data),encoding='utf8')
                     log('Large-v3 cache hit | running secondary checks')
                     record('primary cache hit',offset,offset+len(audio)//16,len(doc['data'][0]))
             except (OSError,ValueError,KeyError,TypeError):pass

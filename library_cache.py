@@ -26,6 +26,17 @@ def put(p,s,track,engine,seconds,text,log):
         log('Speech cache saved | '+p.name)
     except OSError as e:log('Cache write skipped | '+str(e))
 
+def primary_identity(p,s,track,engine,seconds):
+    key=identity(p,s,track,engine,seconds)
+    key[5]={k:v for k,v in key[5].items() if k not in ('adaptive','whisper','ai')}
+    key[5]['phase']='primary'
+    return key
+
+def primary_data(key):
+    doc=json.loads(entry(key).read_text(encoding='utf8'))
+    if doc['key']==key and doc['checksum']==qc.signature([key,doc['data']]):
+        return doc['data']
+
 def find(p,s,track,engine,seconds,log):
     if not s.get('cache',True) or s.get('fresh'):return
     key=identity(p,s,track,engine,seconds)

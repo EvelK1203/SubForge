@@ -2,11 +2,11 @@
 
 Local Japanese-to-English movie subtitles for Windows x64, by EvelK.
 
-SubForge preserves the original **EvelK Local Subtitles** application. The latest archived build is **1.8.8**. The existing app name, settings and cache locations remain unchanged.
+**SubForge 1.8.9** adds a preflight report before queue processing. Check the inputs, models, likely cache reuse and output destinations before starting an unattended batch. Existing EvelK settings, checkpoints and caches remain in place.
 
-[Download 1.8.8](https://github.com/EvelK1203/SubForge/archive/c4bb74e480a4978fcf6bbd7c67c424fd61163c35.zip) · [Browse every version](CHANGELOG.md)
+[Download 1.8.9](https://github.com/EvelK1203/SubForge/archive/refs/heads/release/1.8.9.zip) · [Browse every version](CHANGELOG.md)
 
-## Documentation for 1.8.8
+## Documentation for 1.8.9
 
 | Guide | Start here for |
 |---|---|
@@ -19,11 +19,12 @@ SubForge preserves the original **EvelK Local Subtitles** application. The lates
 1. Extract the complete application into a fresh local folder. Keep the vendor folder with the scripts.
 2. Start Ollama. Run **Prepare Models.cmd**, then **Prepare Kotoba.cmd** for the default Maximum Accuracy profile. Alternatively choose Enhanced with Large-v3 if you prepared only the base models.
 3. Open **Start.cmd** and choose an MP4. Test a known conversation with External SRT. Reset **Full movie** before starting a complete job.
-4. To follow an unattended queue, enable **Advanced → Open progress page when processing starts**.
+4. Click **Check setup** to inspect the selection. Use **Run locally** and confirm the batch in the report to start.
+5. To follow an unattended queue, enable **Advanced → Open progress page when processing starts**.
 
 For a Japanese SRT or an existing English subtitle, see the [lighter installation paths](docs/INSTALL.md#choose-the-work-you-want-to-do).
 
-The [historical notes](README.txt), [test plan](TESTS.txt) and [1.6.2 guide](EvelK-Local-Subtitles-1.6.2-Guide.pdf) reflect earlier stages of development. Use the guides above for 1.8.8 defaults and menu locations.
+The [historical notes](README.txt), [test plan](TESTS.txt) and [1.6.2 guide](EvelK-Local-Subtitles-1.6.2-Guide.pdf) reflect earlier stages of development. Use the guides above for 1.8.9 defaults and menu locations.
 
 ## History
 

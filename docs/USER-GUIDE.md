@@ -1,6 +1,6 @@
 # SubForge user guide
 
-**EvelK Local Subtitles 1.8.8 · Windows x64**  
+**SubForge 1.8.9 · Windows x64**  
 [Installation](INSTALL.md) · [Roadmap](ROADMAP.md) · [Project home](../README.md)
 
 [Quick workflows](#quick-workflows) · [Main window](#main-window) · [Profiles](#profiles) · [Preview & input](#preview--input) · [Speech](#speech) · [Quality](#quality) · [Embedding](#embedding) · [Hardcode](#hardcode) · [Cache](#cache) · [Advanced](#advanced) · [Review edits](#review-edits) · [Files and recovery](#files-and-recovery) · [Classic](#classic)
@@ -15,7 +15,7 @@ A **cue** is one timed caption. The main workflow recognizes Japanese from an MP
 2. For the first run, test one conversation using the intended profile, audio track and output. A two-minute MP4 preview checks speech and translation. Test embedding separately with a full short clip or existing SRT.
 3. For unattended runs, choose **Full movie**. Confirm Start and Duration are both zero, **Japanese transcript only** is off, **Diagnostic comparison** is Off, and **Next run only** is Normal / resume.
 4. For selectable English in Kodi, choose **Embedded subtitles**, leave **Mark English as the default subtitle track** on, and leave both Japanese output options off unless wanted. Enable **Open progress page when processing starts** on Advanced. No confirmed names are required.
-5. Make sure the machine will stay awake, the destination has room and the network share remains accessible. Click **Run locally** once. Keep the console open. One batch uses one set of time and track settings. Group movies separately if their Japanese track numbers differ.
+5. Make sure the machine will stay awake, the destination has room and the network share remains accessible. Select **Run locally**, review the preflight report and confirm the start. Keep the console open. One batch uses one set of time and track settings. Group movies separately if their Japanese track numbers differ.
 6. Check **Failed**, the console summary and warnings. Play a passage near the beginning, middle and end of a finished video. Verify the exact copy Kodi is opening.
 
 ### Pick settings by goal
@@ -46,7 +46,8 @@ Defaults below assume a clean installation. Normal launches restore saved values
 | Choose movies or Japanese SRTs | Replaces the current selection with one or more files. The count shows how many were chosen. Duplicate paths are processed once. Dropping files onto Start.cmd also preselects them. |
 | Translation output | Automatically opens the relevant tab. Determines what Run locally does after translation. See the three choices below. |
 | Processing profile | Sets speech and translation behaviour. The line below it describes the selected profile. Disabled controls become available when the required mode is active. |
-| Run locally | Validates the settings, saves normal preferences, closes the setup window and starts the queue in the console. A new queue can replace the unfinished file list after confirmation. Individual translation checkpoints remain. |
+| Check setup | Checks the selected inputs, required local models, destinations and output plan. Returns to settings without starting, reserving output names or replacing the saved queue. |
+| Run locally | Opens the preflight report. Confirm the start to save normal preferences, close the setup window and start the queue in the console. A new queue can replace the unfinished file list after confirmation. Individual translation checkpoints remain. |
 | Apply reviewed edits to an English SRT | Opens two pickers for a completed English file and replacement JSON. See [Review edits](#review-edits). |
 | Open local reports | Opens the current Windows user's report folder in Explorer. See [Files and recovery](#files-and-recovery). |
 
@@ -57,6 +58,18 @@ Defaults below assume a clean installation. Normal launches restore saved values
 | **Hardcoded MP4** | Writes the English SRT and encodes a new video with permanent English captions. A time range produces a video excerpt. Automatic hardcoding requires MP4 inputs. |
 
 For Kodi, the original and the exported copy may both appear in a scanned folder. Decide which one belongs in the library after checking the result. Turning off Japanese sidecars does not suppress the English SRT.
+
+## Check setup and launch
+
+Choose at least one MP4 or Japanese SRT. **Check setup** is a dry run. **Run locally** and **Resume unfinished batch** check the actual job again before launch. The separate manual video buttons and Classic use their own checks.
+
+- **Back to settings** or Escape closes the report. No queue starts. For a resumed job the report uses the saved queue settings.
+- **Errors** block launch. Check each source, track number, destination, translator and model preparation command. If one file cannot be fixed immediately, select only the working inputs for a new batch.
+- **Start batch** confirms a clean run. **Start with warnings** confirms intentional settings such as a preview, diagnostic run or Japanese-only output. Check disk warnings before continuing.
+- **Reuse** distinguishes existing English, working Japanese text, a transcript cache, a partial Large-v3 cache and fresh recognition. A checkpoint still needs validation. A fully reusable English result can skip Ollama. SRT inputs skip speech downloads.
+- **Disk estimates** include an allowance for text files. Embedded copies use approximately the original size. Hardcoding uses the target percentage and selected duration. Constant quality can exceed the estimate. Allow additional temporary space. Names and free space can change after the check.
+
+SubForge creates, renames and removes a unique temporary probe in each output directory. It queries local model metadata without starting inference. NVIDIA only also tests the encoder on a synthetic frame. These checks cannot verify the language spoken on a track, guarantee available GPU memory or ensure that a share stays connected overnight.
 
 ## Profiles
 
@@ -96,7 +109,7 @@ Silero voice activity detection (VAD) chooses audio likely to contain speech. Ga
 | Bypass Silero VAD (send all audio to Whisper) | **Off**. On submits the selected range in chunks, including silence. Useful for isolating detection problems. It can increase processing and false positives. It does not automatically switch off recovery. |
 | Rescan long gaps without VAD | **On**. Looks again at uncaptioned intervals. Turning this off disables the filtered and AI recovery options below. The independent Advanced quiet scan has its own switch. |
 | Enhanced audio recovery (Maximum / Ultimate) | **On** when eligible. Tries filtered audio in remaining gaps and looks for supporting evidence. Requires Rescan. This is separate from the Enhanced profile. |
-| AI denoising in gaps (Ultimate only) | **Off** on a clean 1.8.8 installation. Requires Rescan and Prepare Ultimate.cmd. Applies GTCRN on CPU to remaining gaps. Can run independently of enhanced audio recovery. |
+| AI denoising in gaps (Ultimate only) | **Off** on a clean 1.8.9 installation. Requires Rescan and Prepare Ultimate.cmd. Applies GTCRN on CPU to remaining gaps. Can run independently of enhanced audio recovery. |
 | Gap (3–600 s) • filtered and AI recovery | **20 seconds**, integer. Lower values inspect more gaps. Standard uses the chosen threshold. Enhanced and dual-profile initial quiet passes can start at the smaller of this value and 5 seconds. Later filtered, AI and Advanced gap checks use the selected duration. |
 | Japanese transcript only (no Ollama or embedding) | **Off**. On produces a Japanese SRT from MP4, skips English translation and video export, and does not need Ollama running. The speech models for the selected profile are still needed. |
 
@@ -281,7 +294,7 @@ Under `%LOCALAPPDATA%\EvelK`, preferences live in `subtitles16.json`. Other fold
 
 1. Record the last successful filename and read the newest Local report. Check the batch status for each file. A failure in video export can leave a usable English SRT.
 2. If a mapped drive disappeared, restore access using the same drive letter. Verify available space and write permissions. Look in `%LOCALAPPDATA%\EvelK\RecoveredOutputs` for a locally saved subtitle if the requested destination failed. This fallback does not guarantee a recovered video.
-3. Reopen **Start.cmd** and accept **Resume unfinished batch**. The prompt uses the saved options. Avoid replacing the queue with a new one until you decide what to do with pending jobs.
+3. Reopen **Start.cmd** and accept **Resume unfinished batch**. The prompt uses the saved options. Confirm the batch in the preflight window. Avoid replacing the queue with a new one until you decide what to do with pending jobs.
 4. If the queue is missing, select the original inputs with the same settings and Normal / resume. Matching checkpoints can resume translation. A changed source, profile, model or time range may create a different job.
 5. If only embedding or hardcoding failed, use the existing English file with the manual export buttons. Verify the new copy before cleaning up anything.
 

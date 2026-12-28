@@ -194,9 +194,7 @@ def transcribe(missing,track,seconds,engine,settings,log,monitor=None):
                     import library_cache as lc
                     primary_key=None
                     if settings.get('cache',True):
-                        primary_key=lc.identity(movie,settings,track,engine,seconds)
-                        primary_key[5]={k:v for k,v in primary_key[5].items() if k not in ('adaptive','whisper','ai')}
-                        primary_key[5]['phase']='primary'
+                        primary_key=lc.primary_identity(movie,settings,track,engine,seconds)
                     rows=recognize(audio,offset,device,settings,record,log,primary_key)
                 else:
                     rows,added=analyze(audio,load(engine),*args,audit if enhanced else record,log,enhanced)

@@ -211,7 +211,7 @@ def main():
     import tkinter as tk
     from tkinter import ttk, filedialog, messagebox
     root = tk.Tk()
-    root.title('EvelK   /   Local Subtitles   1.3')
+    root.title('SubForge 1.8.9  /  Classic')
     root.configure(bg='#13283b')
     tk.Label(root,text='Japanese  →  English',font=('Segoe UI',19,'bold'),bg='#13283b',
              fg='white',pady=16).pack()

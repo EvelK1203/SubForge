@@ -1,9 +1,9 @@
 # SubForge installation guide
 
-**Windows x64 · Version 1.8.8 · EvelK**  
+**Windows x64 · Version 1.8.9 · EvelK**  
 [User guide](USER-GUIDE.md) · [Roadmap](ROADMAP.md) · [Project home](../README.md)
 
-The window still says **EvelK / Local Subtitles 1.8.8**. SubForge is the repository name. The Windows folder names below are intentional.
+The main window displays **SubForge 1.8.9 | EvelK**. Existing 1.8.8 users can extract into a fresh folder and run Start.cmd. No new model or runtime installation is required. Keep the existing EvelK folders.
 
 ## Choose the work you want to do
 
@@ -36,8 +36,8 @@ For a dozen 1.3 GB movies, 110% hardcoding targets about 17.2 GB of **additional
 
 ## 2. Extract the application
 
-1. Sign in to the private [SubForge repository](https://github.com/EvelK1203/SubForge). For this guide use the [1.8.8 source ZIP](https://github.com/EvelK1203/SubForge/archive/c4bb74e480a4978fcf6bbd7c67c424fd61163c35.zip).
-2. Use **Extract All**. Put the directory containing `Start.cmd` in a fresh local folder such as `C:\Tools\SubForge\1.8.8`. Do not run from the ZIP viewer.
+1. Sign in to the private [SubForge repository](https://github.com/EvelK1203/SubForge). For this guide use the [1.8.9 source ZIP](https://github.com/EvelK1203/SubForge/archive/refs/heads/release/1.8.9.zip).
+2. Use **Extract All**. Put the directory containing `Start.cmd` in a fresh local folder such as `C:\Tools\SubForge\1.8.9`. Do not run from the ZIP viewer.
 3. Confirm that `local.py`, `subtitles.py`, `vendor` and the preparation commands are together. Keep all support files. The GitHub package omits the historical Kodi sample movies.
 4. Use File Explorer to launch the commands below. The console pauses at the end. Read the last lines before pressing a key. A pause also appears after some failures.
 
@@ -76,7 +76,7 @@ For an alternative translator, install a local model that can return structured 
 
 The launcher uses `%LOCALAPPDATA%\EvelK\Subtitles-v11`. It can reuse CUDA DLLs from an older `Subtitles-v1` environment. Keep that folder if present.
 
-| Software | Role in 1.8.8 |
+| Software | Role in 1.8.9 |
 |---|---|
 | PyTorch 2.8.0, CUDA 12.8 build | Provides GPU libraries when compatible existing DLLs are absent. The launcher may install it on a CPU-only PC as well. |
 | faster-whisper 1.2.1 and CTranslate2 4.6.0 | Speech recognition and device selection. |
@@ -90,7 +90,7 @@ The launcher uses `%LOCALAPPDATA%\EvelK\Subtitles-v11`. It can reuse CUDA DLLs f
 1. Open **Start.cmd**. Choose one MP4 with a known Japanese conversation. Choose **External SRT** and the profile you prepared.
 2. In **Preview & input**, enter the start of the conversation and a duration of `2:00`. Select the Japanese audio track, counting audio tracks from 1.
 3. In **Speech**, leave diagnostics Off and Japanese transcript only unchecked. Enable **Advanced → Open progress page when processing starts** if desired.
-4. Select **Run locally**. Keep the console open. Look for the chosen speech device, translation progress, a saved English path and a successful batch summary.
+4. Select **Check setup** to verify your selection. Correct errors, then choose **Run locally** and confirm **Start batch** or **Start with warnings** for an intentional preview. Keep the console open. Look for the chosen speech device, translation progress, a saved English path and a successful batch summary.
 5. Play the original at the selected time with the preview SRT loaded manually. Confirm timing, language and legibility. Reset **Full movie** before the real queue.
 
 To test offline readiness, repeat with another short range after disconnecting internet access. Keep Ollama running and retain LAN access for network media. Choose **Force fresh speech and translation** for an MP4 test so cached results cannot mask a missing model.

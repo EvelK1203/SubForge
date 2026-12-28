@@ -1,3 +1,16 @@
+SubForge 1.8.9 | Windows x64 | EvelK
+
+Extract all files together into a new folder and run Start.cmd.
+Keep existing models and %LOCALAPPDATA%\EvelK data. No new dependencies.
+Read docs/INSTALL.md and docs/USER-GUIDE.md for the current instructions.
+
+Use Check setup after choosing your files. Run locally checks again.
+Confirm Start batch or Start with warnings before leaving the computer.
+Errors must be fixed before launch. A preview warning is normal for a test.
+The dashboard remains under Advanced.
+
+Earlier release notes follow. Some historical defaults and filenames differ.
+
 EvelK Local Subtitles 1.8.8 | Windows x64
 
 Extract all files into a fresh folder and run Start.cmd. Keep the existing

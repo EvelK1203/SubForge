@@ -1,3 +1,13 @@
+SubForge 1.8.9 | Windows checks
+1. Verify the title and select one known MP4. Check setup should not launch.
+2. Choose an unavailable track and a short preview. Expect an error and warning.
+3. Correct the track. Run locally, confirm the preview and open the output.
+4. Test Japanese SRT translation separately. No speech model should be requested.
+5. Choose Full movie and a batch. Verify disk estimates and cache predictions.
+6. On a mapped drive verify no probe files remain. Try an existing English result.
+7. Confirm resume shows saved options before launch. Check the dashboard title.
+Automated tests from the app directory: python -m unittest discover -s tests
+
 1.8.8 | Short verification
 Select the same JUQ-377 MP4, Ultimate Accuracy, start 2:23:00, duration
 5:00. Use the same audio track, sensitivity 70, gap 20, AI denoising on,
