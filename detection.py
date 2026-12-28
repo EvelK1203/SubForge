@@ -143,7 +143,7 @@ def analyze(audio,model,offset,level,bypass,recover,gap,record,log,enhanced=Fals
         log(f'Recovery {time.monotonic()-start:.1f}s | {len(added)} extra Japanese cues')
     return sorted(primary+added,key=lambda r:r['start']),added
 
-def transcribe(missing,track,seconds,engine,settings,log):
+def transcribe(missing,track,seconds,engine,settings,log,monitor=None):
     import ctranslate2, imageio_ffmpeg
     from faster_whisper import WhisperModel
     device='cuda' if ctranslate2.get_cuda_device_count() else 'cpu'
@@ -167,7 +167,8 @@ def transcribe(missing,track,seconds,engine,settings,log):
             raise RuntimeError(f'Cannot load {name}. Check the driver and model cache. Run {prep} online if missing. {exc}') from exc
         loaded=name
         return model
-    for movie,outputs in missing:
+    for index,(movie,outputs) in enumerate(missing,1):
+        if monitor:monitor.begin(movie,'transcription')
         src=outputs[0][1]
         t0=time.monotonic()
         root=Path(os.environ.get('LOCALAPPDATA',str(Path.home())))/'EvelK'/'SubtitleReports'
@@ -223,3 +224,7 @@ def transcribe(missing,track,seconds,engine,settings,log):
                 else:log('No Japanese cues retained. See diagnostics.')
         except Exception:log(traceback.format_exc())
         log(f'Speech stage elapsed {time.monotonic()-t0:.1f}s')
+        if monitor:monitor.speech_done(src.exists())
+        if index==1:elapsed_total=0.
+        elapsed_total+=time.monotonic()-t0
+        log(f'Transcription progress | {index}/{len(missing)} | phase ETA {elapsed_total*(len(missing)-index)/index:.0f}s')

@@ -1,3 +1,26 @@
+1.8.8 | Short verification
+Select the same JUQ-377 MP4, Ultimate Accuracy, start 2:23:00, duration
+5:00. Use the same audio track, sensitivity 70, gap 20, AI denoising on,
+enhanced recovery on and Limit Kotoba off. Keep dual review and Recheck
+suspicious audio on. Leave manual names blank unless already confirmed.
+
+On Advanced enable Listen for quiet speech in gaps and Open progress page
+when processing starts. Keep the audio limit at 0 for this test. On Cache
+enable transcript reuse and select New translation using cached speech.
+The first run should log new gap windows unless already scanned in 1.8.8.
+Listen around 2:25:35 and 2:27:51. Report missed speech or invented text.
+
+Repeat the same preview with New translation using cached speech selected
+again. Compare Quiet recovery counts and Stage time for audio recheck.
+Matching windows should now be cached. Model loading, the existing cue
+checks, and translation still take time. Save both Local reports and the
+new English SRT and Review JSON. The Batch report is useful for failures.
+
+For overnight jobs leave quiet recovery off until you have checked the
+results. You can keep progress monitoring on with or without the scan.
+
+Earlier version tests follow.
+
 1.8.6 | JUQ-377 verification
 
 Choose the original MP4. Use Ultimate Accuracy, sensitivity 70, gap 20,

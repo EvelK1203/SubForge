@@ -1,7 +1,7 @@
 """Japanese transcription + offline, contextual translation. No automatic uploads."""
 import os, sys, json, re, time, hashlib, traceback, textwrap, datetime, http.client
 from pathlib import Path
-import movie_names, quiet_scan
+import movie_names, quiet_scan, batch_progress, gap_cache
 import quality as qc, readings, finishing
 import library_cache as lc, editorial, isolation
 import second_opinion as opinion, targeted
@@ -208,10 +208,12 @@ def glossary(value):
     return names
 
 @contextlib.contextmanager
-def status(label,log):
+def status(label,log,monitor=None):
     stop=threading.Event();start=time.monotonic()
     def pulse():
-        while not stop.wait(20):log(f'{label} | still working | {int(time.monotonic()-start)}s elapsed')
+        while not stop.wait(20):
+            if monitor:monitor.publish()
+            log(f'{label} | still working | {int(time.monotonic()-start)}s elapsed'+(' | estimated finish '+monitor.eta if monitor and monitor.eta else ''))
     log(label)
     thread=threading.Thread(target=pulse,daemon=True);thread.start()
     try:yield
@@ -255,7 +257,7 @@ def shared_names(rows,manual,log):
     log('Name glossary: '+json.dumps(names,ensure_ascii=False))
     return names
 
-def translate(rows,risk,checkpoint,log,names,second,meta,recheck,auto,metrics=None,profile=pf.STANDARD,dual=False):
+def translate(rows,risk,checkpoint,log,names,second,meta,recheck,auto,metrics=None,profile=pf.STANDARD,dual=False,monitor=None):
     locks=dict(names) if profile==pf.ULTIMATE else {}
     dual=dual and profile==pf.ULTIMATE
     key=hashlib.sha256((MODEL+SYSTEM+str(names)+srt(rows)+str((second,recheck,auto))).encode()).hexdigest()
@@ -349,6 +351,7 @@ def translate(rows,risk,checkpoint,log,names,second,meta,recheck,auto,metrics=No
             todo=[i for i in todo if str(i) not in state['rescues'] and not rescue.marker.search(done[str(i)]['en'])]
         step=4 if review else BATCH
         label={'draft':'Translating','recovery':'Reviewing recovered cues','uncertain':'Reviewing uncertain or fast cues'}[stage]
+        if monitor:monitor.change(label)
         log(f'{label}: {len(todo)} pending')
         start=time.monotonic()
         n=0
@@ -365,6 +368,7 @@ def translate(rows,risk,checkpoint,log,names,second,meta,recheck,auto,metrics=No
         log(f"{label} elapsed: {time.monotonic()-start:.1f}s")
     pending=[i for i in range(1,len(rows)+1) if rescue.marker.search(done[str(i)]['en'])
              and str(i) not in state['rescues']]
+    if monitor:monitor.change('unclear captions')
     log(f'Checking unclear captions | {len(pending)} pending')
     for pos,i in enumerate(pending,1):
         k=str(i)
@@ -416,11 +420,13 @@ def translate(rows,risk,checkpoint,log,names,second,meta,recheck,auto,metrics=No
             if fixed!=item['en']:
                 item['before_terms']=item['en']
                 item['en']=fixed
+        if monitor:monitor.change("focused review")
         opinion.refine(rows,meta,checks,state,api,MODEL,save_progress,log)
         if metrics is not None:
             metrics['focused']=dict(collections.Counter(x['decision'] for x in state.get('focused',{}).values()))
             metrics['audio_readings']=dict(collections.Counter(meta[a]['reading_decision'] for a,_,_ in rows if 'reading_decision' in meta.get(a,{})))
         if dual:
+            if monitor:monitor.change("dual review")
             opinion.run(rows,risk,meta,checks,state,api,save_progress,log,metrics)
         movie_names.protect(rows,done,locks)
         for i,(a,_,t) in enumerate(rows,1):
@@ -601,6 +607,11 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
         if any(opinion.REVIEWER in (x.get('name'),x.get('model')) for x in api('ps')['models']):
             opinion.release(api,opinion.REVIEWER)
         log('Dual review enabled | Qwen primary, Gemma second opinion, Qwen verification')
+    paths=list(dict.fromkeys(paths))
+    monitor=batch_progress.Monitor(paths,log)
+    if settings.get('show_batch'):
+        try:os.startfile(str(monitor.report.with_suffix('.html')))
+        except (AttributeError,OSError) as exc:log('Open batch progress manually | '+str(exc))
     books=names
     pending=[];seen=set();temporary=set();preview_meta={}
     keep=settings['only'] or settings.get('save_ja',False)
@@ -618,7 +629,8 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
             if profile!=pf.STANDARD:
                 variant='enhanced' if profile==pf.ENHANCED else ('max-targeted' if settings.get('adaptive') and movie else 'max')
                 opts.append('ultimate-186' if profile==pf.ULTIMATE else variant+('-175' if profile==pf.MAXIMUM else ''))
-            prefix=qc.output_stem(p,root,{k:v for k,v in settings.items() if k not in ('open','only','save_ja','mkv','burn','profile','adaptive','cache','fresh')},opts,keep or not movie)
+            if settings.get('quiet_scan'):opts.append('gap188')
+            prefix=qc.output_stem(p,root,{k:v for k,v in settings.items() if k not in ('open','show_batch','only','save_ja','mkv','burn','profile','adaptive','cache','fresh')},opts,keep or not movie)
             src=Path(prefix+'.ja.srt') if movie else p
             # v1.5 kept transcripts beside the source. Only reuse a matching
             # job's transcript when its translation checkpoint is still present.
@@ -630,12 +642,14 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
                 src=cache/(qc.signature([str(Path(prefix).absolute()),p.stat().st_size,p.stat().st_mtime_ns])+'.ja.srt')
                 temporary.add(src)
             out=Path(prefix+'.en.srt')
-            if out in seen:continue
+            if out in seen:
+                monitor.finish(p,dict(status='OK',detail='Duplicate input skipped',reused=True));continue
             seen.add(out)
             pending.append((p,src,out,Path(prefix+'.progress.json'),Path(prefix+'.review.json')))
         except (OSError,ValueError) as exc:
             log(f'Cannot prepare {p}: {exc}')
             results.append(dict(name=p.name,status='FAILED',detail=str(exc),events=[]))
+            monitor.finish(p,results[-1])
     for p,src,out,*_ in pending:
         if p.suffix.lower()!='.mp4' or src.exists() or (out.exists() and not keep and not need_embed):continue
         try:
@@ -666,15 +680,17 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
             from faster_whisper.utils import download_model
             try:download_model(KOTOBA,local_files_only=True)
             except Exception as exc:raise RuntimeError('This profile needs Kotoba. Run Prepare Kotoba.cmd once online, or select Enhanced with Large-v3.') from exc
-        with status('Stage 1 | Japanese transcription | '+engine,log):
-            transcribe(missing,track,seconds,engine,settings,log)
+        with status('Stage 1 | Japanese transcription | '+engine,log,monitor):
+            transcribe(missing,track,seconds,engine,settings,log,monitor)
         gc.collect()
     if settings['only']:
         for p,src,*_ in pending:
             if src.exists() and hasattr(log,'completed'):log.completed(p)
+            monitor.finish(p,dict(status='OK' if src.exists() else 'FAILED',detail=str(src)))
             log(('Japanese track available: ' if src.exists() else 'No track: ')+str(src))
         return
     for p,src,out,checkpoint,review in pending:
+        monitor.begin(p,'prepare subtitles')
         job=dict(name=p.name,status='FAILED',detail='No English output',events=[])
         results.append(job)
         try:
@@ -707,24 +723,32 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
                     gaps=list(quiet_scan.gaps(rows,lo,hi,settings.get('gap',20))) if settings.get('quiet_scan') else []
                     if (windows or gaps) and p.suffix.lower()=='.mp4':
                         import subprocess
-                        with status('Targeted audio recheck',log):
+                        monitor.change('audio recheck')
+                        with status('Targeted audio recheck',log,monitor):
                             try:
                                 if any(MODEL in (m.get('name'),m.get('model')) for m in api('ps')['models']):
                                     opinion.release(api,MODEL)
-                                hits=targeted.recheck(p,track,windows,meta,log,gaps)
+                                job['audio']={}
+                                hits=targeted.recheck(p,track,windows,meta,log,gaps,settings.get('cache',True),settings.get('fresh',False),job['audio'])
+                                if job['audio'].get('failed') or job['audio'].get('targeted_failed'):
+                                    job['warning']='Some optional audio windows failed. See Local report.'
                                 rows,risk=quiet_scan.merge(rows,risk,meta,hits,log)
                             except (OSError,ValueError,RuntimeError,KeyError,subprocess.SubprocessError) as exc:
+                                job['warning']='Optional audio recheck unavailable.'
                                 log('Targeted audio unavailable, retaining transcript | '+str(exc)[:240])
                     if not rows:
                         job['detail']='No retained dialogue after gap scan';log(job['detail']);continue
                     rows=readings.prepare(rows,meta,names,log)
                 if rows:
-                    with status(f'Stage 2 | Loading {MODEL} into memory',log):
+                    monitor.change('model loading')
+                    with status(f'Stage 2 | Loading {MODEL} into memory',log,monitor):
                         api('chat',dict(model=MODEL,messages=[],stream=False,keep_alive='5m',options=dict(num_ctx=8192)))
                     gpu(log)
-                with status('Stage 3 | Local translation and quality checks',log):
+                monitor.change('glossary and checkpoint')
+                with status('Stage 3 | Local translation and quality checks',log,monitor):
                     metrics={}
-                    done,glossary_used,reviewed=translate(rows,risk,checkpoint,log,names,second,meta,settings.get('recheck',True),settings.get('auto',True),metrics,profile,dual)
+                    done,glossary_used,reviewed=translate(rows,risk,checkpoint,log,names,second,meta,settings.get('recheck',True),settings.get('auto',True),metrics,profile,dual,monitor)
+                monitor.change('subtitle export')
                 job['metrics']=metrics
                 if dual:
                     tally=metrics['dual']['decisions']
@@ -773,11 +797,16 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
                 cp.clear(checkpoint,log)
                 log('Saved '+str(out))
                 if hasattr(log,'summaries'):log.summaries.append(summary)
-            else:log('Reusing existing English SRT: '+str(out))
+            else:job['reused']=True;log('Reusing existing English SRT: '+str(out))
             dest=out
             if settings.get('burn') and p.suffix.lower()=='.mp4':
-                dest=hardsub.burn(p,out,settings['burn'],start=start,seconds=seconds,log=log)
-            if embed and not (seconds or start) and src!=p:dest=mux(p,out,src if japanese else None,default,log,mkv=settings.get("mkv",False))
+                monitor.change('hardcoding')
+                with status('Hardcoding subtitles',log,monitor):
+                    dest=hardsub.burn(p,out,settings['burn'],start=start,seconds=seconds,log=log)
+            if embed and not (seconds or start) and src!=p:
+                monitor.change('embedding')
+                with status('Embedding subtitles',log,monitor):
+                    dest=mux(p,out,src if japanese else None,default,log,mkv=settings.get("mkv",False))
             if src in temporary and out.exists() and src.exists():
                 src.unlink()
                 log('Removed temporary Japanese transcript after successful output.')
@@ -786,10 +815,12 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
         except Exception as exc:
             job['detail']=str(exc).splitlines()[0][:250] if str(exc) else type(exc).__name__
             log(traceback.format_exc())
+        finally:monitor.finish(p,job)
     passed=sum(j['status']=='OK' for j in results)
     log(f"\nBATCH SUMMARY | {passed}/{len(results)} completed | {len(results)-passed} failed")
     for job in results:
         log(f"{job['status']} | {job['name']} | {job['detail']}")
+        if 'audio' in job:log('  Audio | '+str(job['audio']))
         if 'warning' in job:log('  WARNING | '+job['warning'])
         if 'quality' in job:
             q=job['quality']
@@ -807,7 +838,7 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
 def main():
     import tkinter as tk
     from tkinter import ttk,filedialog,messagebox
-    root=tk.Tk();root.title('EvelK  /  Local Subtitles 1.8.7')
+    root=tk.Tk();root.title('EvelK  /  Local Subtitles 1.8.8')
     prefs=Path(os.environ['LOCALAPPDATA'])/'EvelK'/'subtitles16.json'
     prefs.parent.mkdir(parents=True,exist_ok=True)
     root.configure(bg='#12293b')
@@ -949,6 +980,18 @@ def main():
     audio_limit=field(advanced,'Suspicious audio limit per movie (0 = unlimited)','60')
     quiet_scan_on=option(advanced,'Listen for quiet speech in gaps (extra processing)',False)
     ttk.Label(advanced,text='Uses the gap duration on Speech. Works with cached transcripts.').pack(anchor='w')
+    def clear_gap_cache():
+        if not messagebox.askyesno('Clear quiet scan cache','Remove all saved quiet gap checks? Japanese transcripts and outputs will remain.'):return
+        try:gap_cache.clear();messagebox.showinfo('Quiet scan','Quiet scan cache cleared.')
+        except OSError as e:messagebox.showerror('Quiet scan',str(e))
+    show_batch=option(advanced,'Open progress page when processing starts',False)
+    def latest_batch():
+        files=sorted(qc.reports().glob('Batch-*.html'))
+        if not files:messagebox.showinfo('Batch progress','No batch reports yet.');return
+        try:os.startfile(str(files[-1]))
+        except OSError as e:messagebox.showerror('Batch progress',str(e))
+    ttk.Button(advanced,text='Open latest batch progress',command=latest_batch).pack(fill='x',pady=4)
+    ttk.Button(advanced,text='Clear quiet scan cache',command=clear_gap_cache).pack(fill='x',pady=4)
     ttk.Button(quality,text='Movie names and audio limits → Advanced',command=lambda:tabs.select(advanced)).pack(fill='x')
     mkv=option(media,'Use MKV with SRT for Kodi (off = MP4)')
     ttk.Label(media,text='For automatic embedding choose Embedded subtitles above.').pack(anchor='w')
@@ -1030,7 +1073,7 @@ def main():
     dual_review.trace_add('write',choose_primary)
     profile.trace_add('write',choose_primary)
     ttk.Label(storage,text='Default: qwen3:14b. Other local models must support JSON output.').pack(anchor='w')
-    fields=dict(target_audio=target_audio,dual_review=dual_review,ai=ai,cache_on=cache_on,translator=translator,profile=profile,adaptive=adaptive,mkv=mkv,save_ja=save_ja,recheck=recheck,auto=auto,adjust=adjust,open=openfolder,offset=offset,duration=minutes,track=track,level=level,bypass=bypass,
+    fields=dict(show_batch=show_batch,target_audio=target_audio,dual_review=dual_review,ai=ai,cache_on=cache_on,translator=translator,profile=profile,adaptive=adaptive,mkv=mkv,save_ja=save_ja,recheck=recheck,auto=auto,adjust=adjust,open=openfolder,offset=offset,duration=minutes,track=track,level=level,bypass=bypass,
         recover=recovery,whisper=whisper,gap=gap,only=only,second=second,dialogue=dialogue,export=export,
         audio_limit=audio_limit,quiet_scan_on=quiet_scan_on,output=mode,**stylevars,japanese=japanese,default=default)
     defaults={k:v.get() for k,v in fields.items()}
@@ -1134,7 +1177,7 @@ def main():
                 if any(p.suffix.lower()!='.mp4' for p in paths):
                     raise ValueError('Choose MP4 movies for translation. For existing English subtitles use the Hardcode tab.')
                 burn=burn_style()
-            settings=dict(burn=burn,mkv=mkv.get(),save_ja=save_ja.get(),recheck=recheck.get(),auto=auto.get(),adjust=adjust.get(),open=openfolder.get(),start=clock(offset.get()),level=level.get(),bypass=bypass.get(),
+            settings=dict(show_batch=show_batch.get(),burn=burn,mkv=mkv.get(),save_ja=save_ja.get(),recheck=recheck.get(),auto=auto.get(),adjust=adjust.get(),open=openfolder.get(),start=clock(offset.get()),level=level.get(),bypass=bypass.get(),
                           recover=recovery.get(),gap=int(gap.get()),only=only.get(),compare=comparison.current())
             if not comparison.current():
                 settings['profile']=profile.get()
@@ -1209,7 +1252,7 @@ def main():
                     dest=mux(*manual,log=log,mkv=manual_format[0])
                     if manual_open[0]:os.startfile(str(dest.parent))
                 else:
-                    log(f'Local Subtitles 1.8.7 | Start {config[1]["start"]}s | Duration {config[0] or "to end"} | {config[1]}')
+                    log(f'Local Subtitles 1.8.8 | Start {config[1]["start"]}s | Duration {config[0] or "to end"} | {config[1]}')
                     if not config[1].get('compare'):
                         remaining=list(paths)
                         lc.queue(remaining,config,log)

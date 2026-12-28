@@ -59,3 +59,27 @@ def merge(rows,risk,meta,hits,log):
     result=sorted(rows+added)
     log(f'Quiet gap recovery | {len(added)} cues inserted for review')
     return result,{i for i,(a,b,t) in enumerate(result,1) if a in risky}
+
+def match(x,y):
+    return [(l,r,t) for l,r,t in x if r-l>=400 and any(
+        norm(t)==norm(u) and min(r,q)-max(l,p)>=.6*max(r-l,q-p) for p,q,u in y)]
+
+def smart(model,audio,base,a,b,score,dynamic):
+    from speech_focus import soften
+    adjusted=candidates(model,audio,base,a,b,True)
+    # Do not run a second expensive decode on most empty windows.
+    if not adjusted and not (dynamic and score>=.32):
+        return dict(hits=[],passes=1,mode='no candidate')
+    if not adjusted:
+        # In a strongly varying mix try the softened sound first. Require
+        # independent support from the original before inserting a line.
+        focused=candidates(model,soften(audio),base,a,b,False)
+        if not focused:return dict(hits=[],passes=2,mode='spectral empty')
+        raw=candidates(model,audio,base,a,b,False)
+        return dict(hits=match(raw,focused),passes=3,mode='spectral')
+    raw=candidates(model,audio,base,a,b,False)
+    common=match(raw,adjusted)
+    if common or not dynamic or not (raw or adjusted):
+        return dict(hits=common,passes=2,mode='paired')
+    focused=candidates(model,soften(audio),base,a,b,False)
+    return dict(hits=match(raw,focused) or match(adjusted,focused),passes=3,mode='spectral')

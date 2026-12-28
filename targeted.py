@@ -46,54 +46,118 @@ def listen(model,audio,base,a,b):
     return reads
 
 def worker(folder):
-    import ctranslate2,imageio_ffmpeg
+    import ctranslate2,imageio_ffmpeg,time
     from faster_whisper import WhisperModel
     from subtitles import decode
+    import quiet_scan,speech_focus as sf
     movie,track,jobs,gaps=json.loads((folder/'job.json').read_text(encoding='utf8'))
     gpu=ctranslate2.get_cuda_device_count()>0
-    model=WhisperModel('large-v3',device='cuda' if gpu else 'cpu',compute_type='float16' if gpu else 'int8',local_files_only=True)
-    import quiet_scan
-    gap_set=set(map(tuple,gaps))
-    for a,b in jobs+gaps:
+    backend=None
+    def load():
+        nonlocal backend
+        if backend is None:
+            backend=WhisperModel('large-v3',device='cuda' if gpu else 'cpu',compute_type='float16' if gpu else 'int8',local_files_only=True)
+        return backend
+    def store(a,result):
+        temp=folder/f'{a}.tmp'
+        temp.write_text(json.dumps(result),encoding='utf8')
+        temp.replace(folder/f'{a}.json')
+    exe=imageio_ffmpeg.get_ffmpeg_exe()
+    for a,b in jobs:
         try:
             base=max(0,a-1000)
-            audio=decode(imageio_ffmpeg.get_ffmpeg_exe(),movie,track,(b+1000-base)/1000,base/1000)
-            if (a,b) in gap_set:result=dict(hits=quiet_scan.verify(model,audio,base,a,b))
-            else:result=dict(readings=listen(model,audio,base,a,b))
+            audio=decode(exe,movie,track,(b+1000-base)/1000,base/1000)
+            result=dict(readings=listen(load(),audio,base,a,b))
         except (ValueError,RuntimeError,OSError) as exc:result=dict(error=str(exc)[:160])
-        (folder/f'{a}.json').write_text(json.dumps(result),encoding='utf8')
+        store(a,result)
+    # Decode nearby ranges once, in chunks of at most 96 s, and rank within each.
+    chunks=[]
+    for a,b in sorted(gaps):
+        if not chunks or b-chunks[-1][0][0]>96000 or a-chunks[-1][-1][1]>16000:chunks.append([])
+        chunks[-1].append((a,b))
+    for group in chunks:
+        base=max(0,group[0][0]-1000)
+        try:audio=decode(exe,movie,track,(group[-1][1]+1000-base)/1000,base/1000)
+        except (OSError,ValueError,RuntimeError) as e:
+            for a,b in group:store(a,dict(error=str(e)[:160]))
+            continue
+        queued=[]
+        for a,b in group:
+            core=audio[(a-base)*16:(b-base)*16]
+            if len(core)<8000:
+                store(a,dict(error='incomplete audio'));continue
+            score,dynamic=sf.rank(core)
+            if not sf.plausible(core,score):
+                store(a,dict(hits=[],passes=0,mode='screened'));continue
+            queued.append((score,a,b,dynamic))
+        for score,a,b,dynamic in sorted(queued,reverse=True):
+            origin=max(base,a-1000)
+            clip=audio[(origin-base)*16:(b+1000-base)*16]
+            try:result=quiet_scan.smart(load(),clip,origin,a,b,score,dynamic)
+            except (ValueError,RuntimeError,OSError) as e:result=dict(error=str(e)[:160])
+            store(a,result)
 
-def recheck(movie,track,jobs,meta,log,gaps=None):
+def recheck(movie,track,jobs,meta,log,gaps=None,cache=True,fresh=False,stats=None):
+    import time,collections,gap_cache
+    start=time.monotonic()
     gaps=gaps or []
+    if stats is None:stats={}
     if not jobs and not gaps:return []
-    if gaps:log(f'Quiet gap recovery | {len(gaps)} windows | original and gain adjusted')
-    log(f'Targeted audio | {len(jobs)} cues | two Large-v3 windows per cue')
+    path=gap_cache.entry(movie,track) if gaps and cache else None
+    saved=gap_cache.read(path,log) if path else {}
+    key=lambda a,b:f'{a}-{b}'
+    if fresh:
+        for a,b in gaps:saved.pop(key(a,b),None)
+    pending=[(a,b) for a,b in gaps if key(a,b) not in saved]
+    stats.update(windows=len(gaps),cached=len(gaps)-len(pending))
+    if gaps:log(f"Quiet recovery | {len(gaps)} windows | {stats['cached']} cached | {len(pending)} new")
+    if jobs:log(f'Targeted audio | {len(jobs)} cues | two Large-v3 windows per cue')
     with tempfile.TemporaryDirectory() as td:
         root=Path(td)
-        (root/'job.json').write_text(json.dumps([str(movie.absolute()),track,jobs,gaps]),encoding='utf8')
-        proc=subprocess.run([sys.executable,'-u',str(Path(__file__).resolve()),td],capture_output=True,timeout=max(1800,30*(len(jobs)+len(gaps))))
-        if proc.returncode:log('Targeted audio worker warning | '+proc.stderr.decode(errors='replace')[-400:])
+        total=len(jobs)+len(pending)
+        if total:
+            (root/'job.json').write_text(json.dumps([str(movie.absolute()),track,jobs,pending]),encoding='utf8')
+            with (root/'errors.txt').open('w+b') as err:
+                with subprocess.Popen([sys.executable,'-u',str(Path(__file__).resolve()),td],stdout=err,stderr=err) as proc:
+                    try:
+                        while proc.poll() is None:
+                            try:proc.wait(timeout=15)
+                            except subprocess.TimeoutExpired:
+                                elapsed=time.monotonic()-start
+                                finished=len(list(root.glob('[0-9]*.json')))
+                                remaining=f'{elapsed*(total-finished)/finished:.0f}s' if finished else 'estimating'
+                                log(f'Audio progress | {finished}/{total} | ETA {remaining}')
+                                if elapsed>max(1800,30*total):
+                                    log('Audio worker timed out. Keeping completed results.');proc.kill();proc.wait()
+                    finally:
+                        if proc.poll() is None:proc.kill()
+                if proc.returncode:
+                    err.seek(0);log('Audio worker warning | '+err.read().decode(errors='replace')[-400:])
+        def result(a):
+            try:return json.loads((root/f'{a}.json').read_text(encoding='utf8'))
+            except (ValueError,OSError):return dict(error='worker incomplete')
         ok=matches=0
         for a,b in jobs:
-            try:d=json.loads((root/f'{a}.json').read_text(encoding='utf8'))
-            except (ValueError,OSError):d=dict(error='worker incomplete')
+            d=result(a)
             if 'error' in d:
-                log(f"Targeted audio skipped | {a} ms | {d['error']}")
-                continue
+                log(f"Targeted audio skipped | {a} ms | {d['error']}");continue
             ok+=1
             reads=d['readings']
             meta[a]['audio_windows']=reads
             if len(reads)==2 and re.sub(r'[\W_]','',reads[0])==re.sub(r'[\W_]','',reads[1]):
-                matches+=1
-                meta[a]['audio_consensus']=reads[0]
-        log(f'Targeted audio | {ok}/{len(jobs)} scanned | {matches} matching window pairs')
-
-        hits=[];failed=0
-        for a,b in gaps:
-            try:hits.extend(json.loads((root/f'{a}.json').read_text(encoding='utf8'))['hits'])
-            except (OSError,ValueError,KeyError):failed+=1
-        if gaps:log(f'Quiet gap recovery | {len(hits)} candidates | {failed} failed windows')
-        return [tuple(x) for x in hits]
+                matches+=1;meta[a]['audio_consensus']=reads[0]
+        if jobs:log(f'Targeted audio | {ok}/{len(jobs)} scanned | {matches} matching window pairs')
+        failed=0;modes=collections.Counter()
+        for a,b in pending:
+            d=result(a);k=key(a,b)
+            if gap_cache.valid(k,d):
+                saved[k]=d;modes[d['mode']]+=1
+            else:failed+=1
+        if path and pending:gap_cache.write(path,saved,log)
+        hits=[tuple(x) for a,b in gaps for x in saved.get(key(a,b),{}).get('hits',[])]
+        stats.update(failed=failed,targeted_failed=len(jobs)-ok,modes=dict(modes),candidates=len(hits))
+        if gaps:log(f'Quiet recovery | {len(hits)} candidates | {failed} failed | new windows {dict(modes)}')
+        return hits
 
 def scene(rows,i):
     l,r=ed.bounds(rows,i)

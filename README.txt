@@ -1,12 +1,47 @@
-EvelK Local Subtitles 1.8.7 | Windows x64
+EvelK Local Subtitles 1.8.8 | Windows x64
 
 Extract all files into a fresh folder and run Start.cmd. Keep the existing
 runtime, model downloads and cache. No new Python packages are required.
-1.8.7 fixes movie selection after the Hardcode tab is created. The movie
-selector and button labels now use separate variables. This patch keeps
-1.8.6 speech cache, settings, name lists and translation checkpoint keys.
-For an existing 1.8.6 installation close the app and replace only local.py
-in the same folder. No setup or cache reset is needed.
+Use the entire package, including the new support modules. Finish older
+in-progress jobs in their original folder. Existing Japanese caches and
+per-movie spellings are retained. Blank confirmed names are fine for batches.
+
+CHANGES IN 1.8.8
+
+On Advanced, Open progress page when processing starts opens a local HTML
+file in your default browser. It is off by default. You can also use Open
+latest batch progress or open Batch-*.html in your local reports folder.
+The matching JSON is intended for automation. These files contain filenames,
+status, durations and possible error messages. They stay on this PC.
+The page refreshes every 15 seconds while pending. The app updates it at
+stage boundaries and roughly every 20 seconds during long stages. If the
+app exits unexpectedly the file keeps its last snapshot. Check Updated.
+
+The app transcribes pending movies first. The console estimates the time
+left in that phase separately. After the first successful new translation,
+the progress page estimates the batch finish from average processing time
+for completed files. Reused English files and failed jobs are excluded.
+Durations are estimates. Different movie lengths and export modes affect
+them. Failed jobs remain in the existing resume queue where applicable.
+
+Ultimate MP4 translation still offers Listen for quiet speech in gaps on
+Advanced. It defaults off. When enabled, the worker reads nearby ranges
+together, ranks windows within each group and skips low-activity ranges.
+It uses a speech detector where available. A gain-adjusted pass can end
+early. Strongly varying audio may get a separate spectral pass that reduces
+loud peaks. This is not individual speaker separation. Short replies and
+masked speech can still be missed. A match in two timed readings from the
+same model is required. Review new lines against the recording.
+
+Keep Japanese transcripts locally for reuse on Cache also enables the gap
+cache. It stores quiet-window results, including empty results, under
+%LOCALAPPDATA%\EvelK\GapCache188. Keys depend on path, file size, modified
+time, audio track, algorithm and window boundaries. Failed windows are
+retried. Force fresh speech and translation bypasses previous results.
+Clear quiet scan cache on Advanced removes the gap cache for all titles
+and leaves Japanese transcripts intact. Rechecking suspicious existing
+cues is separate and still runs when enabled. The gap cache stores text
+and timing, not audio. The 1.8.7 movie selection fix is included.
 
 CHANGES IN 1.8.6
 Select your MP4 or SRT first. The Advanced tab has a selector for every
