@@ -1,11 +1,23 @@
-EvelK Local Subtitles 1.4 | Windows x64
+EvelK Local Subtitles 1.5 | Windows x64
 
-UPGRADE FROM 1.2 OR 1.3
+UPGRADE FROM 1.2 THROUGH 1.4
 Extract this ZIP into a new folder. Keep existing 1.0 and 1.1 runtime folders.
 Start Ollama, then run Start.cmd. Existing Large-v3 and Qwen3 14B downloads
 are reused. For optional Japanese Kotoba-Whisper v2.0, run Prepare Kotoba.cmd
 once online before selecting it. No new model is required for English output
 from Japanese SRTs. No paid service, API key or media upload is required.
+
+QUICK TEST FROM 1.4
+Keep your original Speech-*.jsonl reports in the local reports folder.
+Choose your full .v14.large.a1.v70.r20.ja.srt as input and select Full movie.
+Keep both quality passes on. Check the Names field for stale per-movie hints.
+This skips transcription. Recovery review requires an exact match between
+the Japanese SRT and the accepted timestamps and text in a local report.
+Look for "Matched speech report" and "Reviewing recovered cues" in the log.
+Without a match, normal text checks continue without invented confidence
+scores. You can also run the MP4 directly. Leave your v1.4 outputs in place.
+Saved settings are copied from v1.4 on first use, with range, Japanese-only
+and automatic embedding reset. The new settings are separate thereafter.
 
 FIRST INSTALL ONLY
 Install Ollama from https://ollama.com/download/windows and start it.
@@ -76,6 +88,20 @@ Classic.cmd offers the direct Whisper mode with folder processing and CPU.
 Classic uses Large-v3 only and has a separate preview minutes field.
 
 QUALITY
+An extra Qwen pass reviews recovered speech using Japanese dialogue, draft
+English, nearby lines and recognition scores. Scores are indicators, not
+calibrated probabilities. Unresolved guesses are flagged. This is a text
+pass and cannot verify what was said against the actual sound.
+The Japanese SRT retains original transcription results. Before translation,
+likely video sign-offs are omitted. Generic meal and farewell phrases are
+omitted only for recovered lines near sign-offs, with a food-context check
+for meal phrases. A second screen catches English video outros. The text
+log records omissions so false positives can be checked against the source.
+Automatic name detection is a local Qwen scan of character name candidates.
+Review the glossary. Manual spellings override the suggested ones.
+When enabled, fast English lines may stay on screen up to 1.2 seconds
+longer, using the free interval before the next cue, without moving starts.
+Remaining fast cues are flagged. Turn off extensions for original end times.
 Second pass (on) reconsiders uncertain or suspicious cues in the same local
 Qwen model with wider context. It cannot hear missing words or see the movie.
 Dialogue only (off) removes likely nonverbal kana sounds. It can miss short
@@ -86,14 +112,21 @@ earlier examples across batches. Optional name hints apply to the batch.
 Use Japanese=English separated by semicolons, e.g. トーマ=Tōma;トウマ=Tōma
 Hints guide the model, not a guaranteed replacement.
 Review JSON (on) is saved only for flags. Long gaps and short/long display
-times alone are reported separately. Timing follows retained source cues.
+times alone are reported separately. Start times follow the retained source cues.
 Use Open local reports for timings, GPU allocation if available, decisions
 and errors. ETA is per translation pass. Loading reports every 20 seconds.
 Reports and progress files can contain paths and dialogue.
 
 OUTPUT AND RESUME
-.v14 filenames separate new results from old files. Tags identify preview
-seconds, model, track and settings. New movie transcripts are saved before
+Full runs use Movie.en.srt, Movie.ja.srt and optional Movie.review.json
+beside the source. Where names are occupied, .v15 or a numbered variant
+is used instead. Previews include the selected start and duration in seconds.
+A local Jobs15 index tracks inputs, timestamps and settings for resuming.
+Open output folder is on the MP4 tab. It also applies to SRT input.
+Local-*.summary.json in the reports folder combines processing times,
+counts, glossary, recognition scores and quality checks for newly translated
+files. Reports include filenames and may contain dialogue. Keep them local
+unless you want to share them. New movie transcripts are saved before
 the extra translation filters. The English file may have fewer cues.
 Existing transcripts and English outputs are reused. Reselect the same
 input and settings after interruption to resume from .progress.json.
