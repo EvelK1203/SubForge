@@ -1,37 +1,30 @@
-EvelK Local Subtitles 1.8.0 | Test checklist
+1.8.1 | Short cached comparison for SGKI-067
 
-Use SGKI-067 and External SRT. Avoid embedding or burning during testing.
-Keep the same MP4, audio track and settings throughout. The app chooses a
-new suffix for changed runs. Do not rename outputs until testing is over.
+Use the original MP4 in the same location and choose External SRT.
+Choose Ultimate Accuracy. Under Preview & input enter Start 43:00 and
+Duration 8:00. Keep the original audio track.
+Speech: sensitivity 70, Rescan long gaps enabled, Gap 20, Enhanced audio
+recovery on, AI denoising ON to match the cached 1.8.0 full movie.
+Leave Limit Kotoba off. Keep Japanese-only and diagnostics off.
+Quality: enable Dual review and leave the standard checks enabled.
+Optional confirmed names for this title only:
+小倉優菜=Yuna Ogura;小倉由菜=Yuna Ogura;ゆなちゃん=Yuna;ユナちゃん=Yuna
+Cache: keep transcripts enabled, select New translation using cached speech
+and verify the primary tag is qwen3:14b. Run locally.
 
-1. Prepare Ultimate.cmd once online, then Start.cmd. Select 75 - 93 min.
-   Choose Ultimate Accuracy, sensitivity 70, Rescan long gaps on, Gap 20,
-   Enhanced audio recovery on, Limit Kotoba off, AI denoising OFF.
-   Leave the cache on. Keep the default local qwen3:14b model.
-   Run and keep the English SRT, review JSON, Local TXT and Speech JSONL.
-   This is the comparison run. No specific subtitle count is required.
+Expect Speech cache hit | full timeline for preview. A hit skips Stage 1
+and produces no new Speech JSONL. If you see a miss, check the exact movie
+path, range, audio track, profile and AI checkbox. A miss starts speech.
+The dual summary shows selections, decisions and elapsed review time.
+Look at 45:38 for the question and reply about the rental car, and
+49:40 for the line about 100 cameras. Avoid treating an uncertain line
+as a confirmed correction. Compare against your previous full SRT.
 
-2. Repeat with AI denoising ON. Change nothing else.
-   Expect a Large-v3 cache hit, secondary checks, GTCRN window and cue
-   counts, and a new Speech report. Compare AI seconds in the report
-   instead of total time, since the first stage may be cached.
-   Check the words and timing around 1:15:46, 1:16:36-46, 1:21:39,
-   1:29:33-43 and 1:32:02-29. Watch for invented lines and wrong negatives.
-   Zero new cues is possible. Listen to additions before judging accuracy.
+Optional follow-up: Start 3:00, Duration 6:00 for the name at 5:00,
+the question at 5:39 and speaker direction at 7:41.
+For a controlled A/B run, repeat the same preview with Dual review off
+and the same glossary. Use New translation using cached speech again.
+For normal processing, choose Full movie and clear movie-specific names.
 
-3. Leave AI on. Cache > New translation using cached speech. Run again.
-   Expect Speech cache hit, no Stage 1, no new Speech report, and a new
-   English output. Send the Local report for this test.
-
-Optional after the short tests
-- Try the 11:00 to 13:00 conversation by entering start 11:00 and
-  duration 2:00 manually. Do not use a diagnostic comparison preset.
-- For a batch recovery test use two disposable copies in a test folder.
-  Close after a saved translation checkpoint, before packaging. Restart
-  Start.cmd and accept resume. Check remaining files and draft counts.
-- After a successful full movie run, choose 75 - 93 min and New translation
-  using cached speech. Verify full timeline for preview in Local. Compare
-  cue start times against the full SRT. Wording can vary with context.
-
-Keep your old installation until your Windows and GPU tests pass.
-Reports contain file paths and dialogue. Share only the ones you intend to.
+Useful files: Local-*.txt and Dual-*.json under Open local reports,
+plus the new English SRT and review JSON beside the movie.

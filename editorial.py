@@ -15,6 +15,7 @@ def groups(rows,groups):
             part.append(i)
         if part:yield part
 def polarity(ja,en):
+    ja=re.sub('すいません|すみません|済みません','',ja)
     return bool(re.search('聞いてない|していない|じゃない|いません|ませんでした|できない|知らない|わからない|分からない',ja) and
                 not re.search(r"(?i)\b(no|not|never|nothing|nobody|none|without|neither|cannot|hardly|unaware|impossible)\b|n['’]t\b",en))
 def polish(t):
@@ -25,6 +26,28 @@ def polish(t):
     if t[-1].isalnum() and not re.search(r'(?i)\b(and|but|if|or|because|so|when|that|then|the|a|to|of)$',t):t+='.'
     return t
 def priority(reasons):
-    if any(x in reasons for x in ('unresolved translation','possible false caption','possible missing negative','repeated sentence')):return 'high'
-    if any(x in reasons for x in ('uncertain','check recognition','fast','long','check transcript','possible phonetic Japanese','AI confirmation','single model for review')):return 'review'
+    if any(x in reasons for x in ('unresolved translation','possible false caption','possible missing negative','repeated sentence','check locked name')):return 'high'
+    if any(x in reasons for x in ('possible speaker change','dual review incomplete','uncertain','check recognition','fast','long','check transcript','possible phonetic Japanese','AI confirmation','single model for review')):return 'review'
     return 'info'
+
+def required(ja,names):
+    # A full-name match takes precedence over an alias within that match.
+    work=ja
+    matches={}
+    for key in sorted(names,key=len,reverse=True):
+        if key in work:
+            matches[key]=names[key]
+            work=work.replace(key,' ')
+    return matches
+
+def missing(ja,en,names):
+    return [name for name in required(ja,names).values() if not re.search(r'(?<!\w)'+re.escape(name)+r'(?!\w)',en)]
+
+def turns(ja):
+    return bool(re.search(r'[?？]\s*(はい|ええ|うん|いいえ|そう|いや|違|大丈夫)|[」』]\s*[「『]|(?:ですか|ですよね|ますか|じゃない).{0,30}(?:\s+(?:はい|いいえ|いや|そう|違|大丈夫)|普通の.{1,12}です[。！]?$)',ja))
+
+def dialogue(t):
+    parts=[x.strip().lstrip('- ').strip() for x in t.split('|')]
+    if len(parts)==2 and all(0<len(polish(x))<=40 for x in parts):
+        return ['- '+polish(x) for x in parts]
+    return []

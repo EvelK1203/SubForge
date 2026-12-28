@@ -1,3 +1,58 @@
+EvelK Local Subtitles 1.8.1 | Windows x64
+
+Extract all files into a fresh folder and run Start.cmd. Keep the existing
+runtime, model downloads and cache. No new Python packages are required.
+Finish any interrupted Ultimate 1.8.0 job in the old version before switching.
+Speech cache keys are unchanged. Ultimate translation jobs use a new key.
+
+ULTIMATE ACCURACY
+Quality > Dual review is optional and starts off. Enabling it selects
+qwen3:14b as the primary translator. The reviewer is gemma3:12b. Both
+must be installed in local Ollama. Check with ollama list. If needed,
+install the missing model with ollama pull gemma3:12b or ollama pull qwen3:14b
+while online. There is no automatic download during translation.
+
+Qwen translates and performs the enabled ordinary checks. The app selects
+cues with uncertain recognition, difficult wording, possible lost negatives,
+speaker changes, missing confirmed names and other risks. It unloads Qwen
+and asks Gemma for an independent translation of those cues using Japanese
+context. Unclear, low-confidence and malformed alternatives are rejected.
+Guard checks also screen changed digits, lost negatives and spelling conflicts.
+Qwen then compares remaining alternatives against the Japanese and makes
+the final choice. Original wording is retained on a failed secondary check.
+A missing model at preflight requires installing it or disabling the toggle.
+Dual review can take longer. Individual model errors appear in the log.
+The app requests model unloads on the local Ollama server between phases.
+Avoid other jobs using those two models while this runs.
+
+Open local reports > Dual-*.json lists selected Japanese lines, original
+translations, candidate text where available, decisions and final drafts
+before SRT formatting. Use start times to match the SRT. Source IDs can
+differ from output IDs after filtering. A kept line can still be wrong.
+The audit contains dialogue and file paths. It stays in the local reports
+folder. Primary translations and review decisions are checkpointed.
+
+Quality > Confirmed names accepts Japanese=English pairs separated by
+semicolons. Include aliases explicitly. Full names take precedence over
+overlapping aliases. Use spellings appropriate for the current movie.
+The field is remembered, so clear it before another title. Missing confirmed
+names get a targeted retry and unresolved mismatches are flagged. An
+unmatched name is never blindly inserted into an unrelated sentence.
+
+When the model recognizes two speakers within one cue, it can give each
+a separate dash-prefixed line. No extra timestamps or speaker identities
+are invented. This is text-based and cannot separate voices in the audio.
+Common apologies no longer trigger a missing-negative warning by themselves.
+
+AI denoising starts OFF when upgrading from 1.8.0. It remains available on
+Speech. For a previous AI-on job, turn it ON before reusing that cache.
+Dual review and confirmed names do not invalidate the speech cache.
+New translation using cached speech runs speech recognition on a miss.
+For strict offline operation use local models after setup and disconnect
+internet access while retaining LAN access for mapped drives.
+
+See TESTS.txt for the suggested first run. Earlier release notes follow.
+
 EvelK Local Subtitles 1.8.0 | Windows x64
 
 START HERE
