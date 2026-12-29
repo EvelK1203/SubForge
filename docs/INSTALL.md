@@ -142,3 +142,8 @@ Check the [recovery guide](USER-GUIDE.md#files-and-recovery) first. If you repor
 - Keep private media, raw reports, subtitles, checkpoints and model caches off public issue threads.
 
 [Continue to the complete user guide](USER-GUIDE.md)
+
+
+## License and redistribution
+
+Copyright © 2026 EvelK. You can use, modify and share SubForge for noncommercial purposes under the [PolyForm Noncommercial License 1.0.0](../LICENSE). When distributing copies, include the terms or their official URL and pass along the [required notice](../NOTICE). Keep [third-party licenses and notices](../THIRD_PARTY_NOTICES.md) with the components they cover. See [Contributing](../CONTRIBUTING.md) for community changes.

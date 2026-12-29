@@ -328,3 +328,8 @@ Under `%LOCALAPPDATA%\EvelK`, preferences live in `subtitles16.json`. Other fold
 | Create subtitles | Starts pending work in the console. For regular full jobs, an existing `.srt` can also suppress English output and `.jp.srt` can suppress Japanese output. |
 
 [Installation guide](INSTALL.md) · [Roadmap](ROADMAP.md)
+
+
+## License and redistribution
+
+Copyright © 2026 EvelK. You can use, modify and share SubForge for noncommercial purposes under the [PolyForm Noncommercial License 1.0.0](../LICENSE). When distributing copies, include the terms or their official URL and pass along the [required notice](../NOTICE). Keep [third-party licenses and notices](../THIRD_PARTY_NOTICES.md) with the components they cover. See [Contributing](../CONTRIBUTING.md) for community changes.

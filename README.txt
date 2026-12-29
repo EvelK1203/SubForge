@@ -34,3 +34,8 @@ https://github.com/EvelK1203/SubForge/blob/main/docs/USER-GUIDE.md
 
 For previous versions, see CHANGELOG.md. Older instructions and defaults
 are preserved in the archived versions. Keep personal reports private.
+
+Copyright © 2026 EvelK
+SubForge is available under the PolyForm Noncommercial License 1.0.0.
+Noncommercial forks and contributions are welcome. See LICENSE, NOTICE,
+THIRD_PARTY_NOTICES.md and CONTRIBUTING.md in this folder.

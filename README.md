@@ -1,5 +1,7 @@
 # SubForge
 
+[![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-006D68)](LICENSE)
+
 Create English subtitles from Japanese dialogue on a Windows PC. Start with an MP4 or a Japanese SRT, then save an English SRT, add selectable tracks to a video copy, or burn captions into an MP4.
 
 **[Download SubForge for Windows x64](https://github.com/EvelK1203/SubForge/archive/refs/heads/main.zip)** · [Installation guide](docs/INSTALL.md) · [User guide](docs/USER-GUIDE.md)
@@ -43,3 +45,11 @@ Reports and caches can contain filenames, paths and dialogue. Keep them local. F
 For a reproducible build, download the [1.8.9 snapshot](https://github.com/EvelK1203/SubForge/archive/5b041054b7f9810aec226e84d331add00d8df819.zip). It contains the documentation as originally shipped. Use the online guides above for current instructions. The [manifest](releases.json) records original package checksums, which differ from GitHub-generated ZIPs.
 
 Earlier versions used the name **EvelK Local Subtitles**. The Windows data folders retain that name for compatibility. Third-party notices for [Janome](vendor/Janome-0.5.0.dist-info/NOTICE.txt) are included with its [license](vendor/Janome-0.5.0.dist-info/LICENSE.txt).
+
+## License and community forks
+
+Copyright © 2026 EvelK. SubForge is free to use, fork, modify and share for noncommercial purposes under the [PolyForm Noncommercial License 1.0.0](LICENSE). Community improvements are welcome. See [Contributing](CONTRIBUTING.md) for testing and pull requests.
+
+If you share a copy or a fork, pass along the license text or its [official URL](https://polyformproject.org/licenses/noncommercial/1.0.0) and the [required attribution](NOTICE). For uses outside the license, including commercial use outside its exceptions, obtain separate permission from the relevant rights holders.
+
+Bundled software, dictionaries and separately downloaded models retain their [own terms](THIRD_PARTY_NOTICES.md).
