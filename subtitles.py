@@ -212,9 +212,10 @@ def main():
     from tkinter import ttk, filedialog, messagebox
     root = tk.Tk()
     root.title('SubForge 1.8.9  /  Classic')
+    from branding import window_logo
     root.configure(bg='#13283b')
     tk.Label(root,text='Japanese  →  English',font=('Segoe UI',19,'bold'),bg='#13283b',
-             fg='white',pady=16).pack()
+             fg='white',pady=16, **window_logo(root)).pack()
     frame = ttk.Frame(root,padding=20)
     frame.pack(fill='both',expand=True)
     paths = list(map(Path,sys.argv[1:]))

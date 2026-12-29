@@ -1,3 +1,5 @@
+<img align="right" src="../assets/subforge-small.png" width="80" alt="SubForge">
+
 # SubForge user guide
 
 **SubForge 1.8.9 · Windows x64**  

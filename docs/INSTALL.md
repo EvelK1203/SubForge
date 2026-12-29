@@ -1,3 +1,5 @@
+<img align="right" src="../assets/subforge-small.png" width="80" alt="SubForge">
+
 # SubForge installation guide
 
 **Windows x64 · Version 1.8.9 · EvelK**  
@@ -42,7 +44,7 @@ For a dozen 1.3 GB movies, 110% hardcoding targets about 17.2 GB of **additional
 
 1. [Download the ZIP](https://github.com/EvelK1203/SubForge/archive/refs/heads/main.zip) or open [SubForge](https://github.com/EvelK1203/SubForge) and choose **Code → Download ZIP**. The main branch includes the current guides.
 2. Use **Extract All**. Put the directory containing `Start.cmd` in a fresh local folder such as `C:\Tools\SubForge\1.8.9`. Do not run from the ZIP viewer.
-3. Confirm that `local.py`, `subtitles.py`, `vendor` and the preparation commands are together. Keep all support files. Supply your own MP4 or SRT. The ZIP does not include movie samples or model weights.
+3. Confirm that `local.py`, `subtitles.py`, `branding.py`, `assets`, `vendor` and the preparation commands are together. Keep all support files. Supply your own MP4 or SRT. The ZIP does not include movie samples or model weights.
 4. Use File Explorer to launch the commands below. The console pauses at the end. Read the last lines before pressing a key. A pause also appears after some failures.
 
 ### Optional Git installation

@@ -1,3 +1,5 @@
+<img align="right" src="../assets/subforge-small.png" width="80" alt="SubForge">
+
 # SubForge roadmap
 
 **Proposed priorities after 1.8.9 · December 2026**  

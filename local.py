@@ -856,8 +856,9 @@ def main():
     root=tk.Tk();root.title('SubForge 1.8.9  |  EvelK')
     prefs=Path(os.environ['LOCALAPPDATA'])/'EvelK'/'subtitles16.json'
     prefs.parent.mkdir(parents=True,exist_ok=True)
+    from branding import window_logo
     root.configure(bg='#12293b')
-    tk.Label(root,text='SubForge   •   Japanese  →  English',font=('Segoe UI',17,'bold'),fg='white',bg='#12293b',pady=9).pack()
+    tk.Label(root,text='SubForge   •   Japanese  →  English',font=('Segoe UI',17,'bold'),fg='white',bg='#12293b',pady=9, **window_logo(root)).pack()
     f=ttk.Frame(root,padding=14);f.pack(fill='both',expand=True)
     paths=[Path(x) for x in sys.argv[1:]]
     count=tk.StringVar(value=f'{len(paths)} selected')
