@@ -1,35 +1,45 @@
 # SubForge
 
-Local Japanese-to-English movie subtitles for Windows x64, by EvelK.
+Create English subtitles from Japanese dialogue on a Windows PC. Start with an MP4 or a Japanese SRT, then save an English SRT, add selectable tracks to a video copy, or burn captions into an MP4.
 
-**SubForge 1.8.9** adds a preflight report before queue processing. Check the inputs, models, likely cache reuse and output destinations before starting an unattended batch. Existing EvelK settings, checkpoints and caches remain in place.
+**[Download SubForge for Windows x64](https://github.com/EvelK1203/SubForge/archive/refs/heads/main.zip)** · [Installation guide](docs/INSTALL.md) · [User guide](docs/USER-GUIDE.md)
 
-[Download 1.8.9](https://github.com/EvelK1203/SubForge/archive/5b041054b7f9810aec226e84d331add00d8df819.zip) · [Browse every version](CHANGELOG.md)
+Current version **1.8.9** by EvelK. The public ZIP includes the Windows launchers and documentation. You can download it without a GitHub account or Git. The first setup downloads Python packages and the models you choose. Once prepared, SubForge can process locally without an internet connection or paid API key.
 
-## Documentation for 1.8.9
+## Choose a starting point
 
-| Guide | Start here for |
+| What you have | What to do |
 |---|---|
-| [Installation guide](docs/INSTALL.md) | Windows setup, required and optional models, offline use, upgrades and troubleshooting |
-| [User guide](docs/USER-GUIDE.md) | Quick workflows, every settings tab, Classic mode, reports, recovery and playback |
-| [Roadmap](docs/ROADMAP.md) | Proposed releases, priorities and acceptance tests |
+| An MP4 with Japanese audio | Follow the [first translation](#first-translation) below. |
+| A Japanese SRT | Install and start Ollama, run `ollama pull qwen3:14b` in Command Prompt, then open **Start.cmd** and select the SRT. Skip speech model downloads. |
+| An English SRT and the original MP4 | Open **Start.cmd**. Use [Embedding](docs/USER-GUIDE.md#embedding) for switchable subtitles or [Hardcode](docs/USER-GUIDE.md#hardcode) for permanent captions. Neither manual tool requires Ollama. |
+| A folder of movies | Test one file first, then follow the [batch checklist](docs/USER-GUIDE.md#first-movie-or-overnight-batch). |
 
-## First MP4 translation
+## First translation
 
-1. Extract the complete application into a fresh local folder. Keep the vendor folder with the scripts.
-2. Start Ollama. Run **Prepare Models.cmd**, then **Prepare Kotoba.cmd** for the default Maximum Accuracy profile. Alternatively choose Enhanced with Large-v3 if you prepared only the base models.
-3. Open **Start.cmd** and choose an MP4. Test a known conversation with External SRT. Reset **Full movie** before starting a complete job.
-4. Click **Check setup** to inspect the selection. Use **Run locally** and confirm the batch in the report to start.
-5. To follow an unattended queue, enable **Advanced → Open progress page when processing starts**.
+Use Windows x64 and Python 3.11 x64 with Tkinter. The launcher can offer to install Python through WinGet. Budget roughly 25 GB for the base setup, plus space for optional models and video copies. A compatible NVIDIA GPU speeds up recognition. CPU processing is available and can take longer.
 
-For a Japanese SRT or an existing English subtitle, see the [lighter installation paths](docs/INSTALL.md#choose-the-work-you-want-to-do).
+1. **Extract the ZIP.** In File Explorer, choose **Extract All**. Open the extracted folder containing `Start.cmd`. Keep the scripts and `vendor` folder together.
+2. **Prepare the models.** Install and start [Ollama for Windows](https://ollama.com/download/windows). Double-click **Prepare Models.cmd** and wait for **Local models ready**. Then run **Prepare Kotoba.cmd** for the default **Maximum Accuracy** profile. To skip Kotoba, select **Enhanced** with **Whisper Large-v3** instead.
+3. **Test a conversation.** Open **Start.cmd**, choose an MP4 and select **External SRT**. Under **Preview & input**, choose the Japanese audio track and set a two-minute range containing speech.
+4. **Check and start.** Select **Check setup** to inspect the files, model availability and destination space. Return to settings, choose **Run locally** and confirm **Start with warnings** if the only warning is your intended preview. Leave the console open.
+5. **Review the result.** Load the preview SRT in your player and seek to the selected passage in the original movie. Select **Full movie** before running the complete translation.
 
-The [historical notes](README.txt), [test plan](TESTS.txt) and [1.6.2 guide](EvelK-Local-Subtitles-1.6.2-Guide.pdf) reflect earlier stages of development. Use the guides above for 1.8.9 defaults and menu locations.
+A full translation of `Movie.mp4` normally creates `Movie.en.srt` beside it. Video exports create new copies. If a name is occupied, check the saved path in the console.
 
-## History
+## Batch processing and privacy
 
-Browse the [29 releases](CHANGELOG.md). Releases through 1.8.8 were reconstructed from the archived packages. SubForge 1.8.9 is the first release developed in this repository. Each release commit preserves the application code and bundled dictionary. GitHub copies exclude Kodi sample videos and trim third-party contact metadata. The [manifest](releases.json) lists commit IDs and SHA-256 checksums for the original ZIPs. GitHub-generated source downloads use different ZIP packaging.
+SubForge can reuse Japanese transcripts, resume interrupted translations and show progress in a local browser page. Enable **Advanced → Open progress page when processing starts** before starting a queue.
 
-Compare versions with `git diff 3358d49dfe c4bb74e480 -- local.py`. To inspect an older version separately, use `git worktree add --detach ../SubForge-1.7 534881766c`.
+Reports and caches can contain filenames, paths and dialogue. Keep them local. For a public bug report, include the app version, profile, processing stage and a short redacted error. See [troubleshooting and reporting](docs/INSTALL.md#reporting-a-problem).
 
-Keep private media, subtitle outputs and runtime reports outside this repository. Third-party notices for Janome are in the vendor directory.
+## Documentation and history
+
+- [Installation and upgrades](docs/INSTALL.md) covers dependencies, optional models, offline setup and troubleshooting.
+- [User guide](docs/USER-GUIDE.md) explains every control, output format, cache and recovery option.
+- [Verification checklist](TESTS.txt) uses your own files and includes an offline SRT example.
+- [Release history](CHANGELOG.md) lists downloadable versions and comparisons. [Roadmap](docs/ROADMAP.md) describes proposed work.
+
+For a reproducible build, download the [1.8.9 snapshot](https://github.com/EvelK1203/SubForge/archive/5b041054b7f9810aec226e84d331add00d8df819.zip). It contains the documentation as originally shipped. Use the online guides above for current instructions. The [manifest](releases.json) records original package checksums, which differ from GitHub-generated ZIPs.
+
+Earlier versions used the name **EvelK Local Subtitles**. The Windows data folders retain that name for compatibility. Third-party notices for [Janome](vendor/Janome-0.5.0.dist-info/NOTICE.txt) are included with its [license](vendor/Janome-0.5.0.dist-info/LICENSE.txt).

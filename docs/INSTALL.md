@@ -3,6 +3,10 @@
 **Windows x64 · Version 1.8.9 · EvelK**  
 [User guide](USER-GUIDE.md) · [Roadmap](ROADMAP.md) · [Project home](../README.md)
 
+**[Download the public Windows ZIP](https://github.com/EvelK1203/SubForge/archive/refs/heads/main.zip)**. No GitHub account or Git installation is required. The ZIP includes the application scripts. The preparation commands download dependencies and models separately.
+
+**First installation?** Choose your workflow below, then follow steps 1–4. For a quick test without a movie, use the [sample Japanese SRT](../TESTS.txt).
+
 The main window displays **SubForge 1.8.9 | EvelK**. Existing 1.8.8 users can extract into a fresh folder and run Start.cmd. No new model or runtime installation is required. Keep the existing EvelK folders.
 
 ## Choose the work you want to do
@@ -36,14 +40,29 @@ For a dozen 1.3 GB movies, 110% hardcoding targets about 17.2 GB of **additional
 
 ## 2. Extract the application
 
-1. Sign in to the private [SubForge repository](https://github.com/EvelK1203/SubForge). For this guide use the [1.8.9 source ZIP](https://github.com/EvelK1203/SubForge/archive/refs/heads/release/1.8.9.zip).
+1. [Download the ZIP](https://github.com/EvelK1203/SubForge/archive/refs/heads/main.zip) or open [SubForge](https://github.com/EvelK1203/SubForge) and choose **Code → Download ZIP**. The main branch includes the current guides.
 2. Use **Extract All**. Put the directory containing `Start.cmd` in a fresh local folder such as `C:\Tools\SubForge\1.8.9`. Do not run from the ZIP viewer.
-3. Confirm that `local.py`, `subtitles.py`, `vendor` and the preparation commands are together. Keep all support files. The GitHub package omits the historical Kodi sample movies.
+3. Confirm that `local.py`, `subtitles.py`, `vendor` and the preparation commands are together. Keep all support files. Supply your own MP4 or SRT. The ZIP does not include movie samples or model weights.
 4. Use File Explorer to launch the commands below. The console pauses at the end. Read the last lines before pressing a key. A pause also appears after some failures.
+
+### Optional Git installation
+
+If you already use Git, clone the public repository over HTTPS instead of extracting a ZIP. Use a fresh directory.
+
+```bat
+git clone https://github.com/EvelK1203/SubForge.git
+cd SubForge
+```
+
+For the exact 1.8.9 application snapshot, see [release history](../CHANGELOG.md). Older snapshots preserve their original instructions. Follow the current online guide for public download and setup steps.
 
 ## 3. Install the runtime and translation engine
 
+If you only want to embed or burn an existing English SRT, launch **Start.cmd** with internet access for the first runtime setup. Then go directly to the [manual export instructions](USER-GUIDE.md#existing-japanese-or-english-subtitles).
+
 For English translation through **Start.cmd**, install [Ollama for Windows](https://ollama.com/download/windows) and start it. Open a new Command Prompt and run `ollama list`. The application expects a local server at `127.0.0.1:11434`. A remote model entry cannot satisfy the local model check.
+
+For an existing Japanese SRT, run `ollama pull qwen3:14b` in Command Prompt, then open **Start.cmd**. Choose your SRT, **External SRT** and **Full movie**. Skip the MP4 model setup below.
 
 For a first MP4 translation, double-click **Prepare Models.cmd**. Accept the Python installation if offered and needed. If WinGet is unavailable, install Python 3.11 x64 with the components above, then reopen the command. Wait for **Local models ready**. Next run **Prepare Kotoba.cmd** and wait for **Kotoba ready**. You can now use the default profile.
 
@@ -112,5 +131,14 @@ For rollback, open the previous folder. Settings and caches are shared across ve
 | Denoiser unavailable | Re-run Prepare Ultimate.cmd or clear AI denoising. Enhanced audio recovery can remain enabled. |
 | Encoder fails | Test a small SDR preview with CPU (x264). For HDR use selectable subtitles. |
 | Nothing appeared beside the movie | Check the selected mode, the Local report and [output recovery](USER-GUIDE.md#files-and-recovery). A diagnostic comparison writes into a reports subfolder. |
+
+## Reporting a problem
+
+Check the [recovery guide](USER-GUIDE.md#files-and-recovery) first. If you report a problem publicly, share the smallest reproducible example you can.
+
+- Include the SubForge version, Windows version, input type, profile, model tags and the stage where processing stopped.
+- Describe what you expected, what happened and whether the same problem occurs with the [sample SRT](../TESTS.txt) or a short test clip.
+- Copy only the relevant error lines. Remove usernames, paths, network share names, media titles and dialogue. Screenshots of the progress page may expose every filename in the queue.
+- Keep private media, raw reports, subtitles, checkpoints and model caches off public issue threads.
 
 [Continue to the complete user guide](USER-GUIDE.md)

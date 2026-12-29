@@ -7,6 +7,8 @@
 
 A **cue** is one timed caption. The main workflow recognizes Japanese from an MP4, cleans the transcript, translates it locally, checks the results and writes English subtitles. A Japanese SRT starts at the text stage. An existing English SRT goes directly to an export or editing tool.
 
+New to SubForge? [Download the public ZIP](https://github.com/EvelK1203/SubForge/archive/refs/heads/main.zip) and follow the [installation guide](INSTALL.md). The [sample Japanese SRT](../TESTS.txt) lets you check translation without sharing or supplying a movie.
+
 ## Quick workflows
 
 ### First movie or overnight batch
@@ -255,7 +257,7 @@ The application writes a local HTML page and matching JSON for normal batch proc
 
 Use positive cue numbers in range and nonempty single-line strings of up to 500 characters. No timing arrows or control characters. Use sequentially numbered generated files because the editor addresses cue positions. Do not reuse an old ID list after retranslating. Re-embed or burn the edited SRT separately if the video should change.
 
-For optional external review, share only the entries you choose after removing private details. SubForge does not send them automatically. All routine review can stay local.
+For public bug reports, use the [reporting checklist](INSTALL.md#reporting-a-problem). For optional external review, share only the entries you choose after removing private details. SubForge does not send them automatically. All routine review can stay local.
 
 ## Files and recovery
 

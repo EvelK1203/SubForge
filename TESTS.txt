@@ -1,112 +1,54 @@
-SubForge 1.8.9 | Windows checks
-1. Verify the title and select one known MP4. Check setup should not launch.
-2. Choose an unavailable track and a short preview. Expect an error and warning.
-3. Correct the track. Run locally, confirm the preview and open the output.
-4. Test Japanese SRT translation separately. No speech model should be requested.
-5. Choose Full movie and a batch. Verify disk estimates and cache predictions.
-6. On a mapped drive verify no probe files remain. Try an existing English result.
-7. Confirm resume shows saved options before launch. Check the dashboard title.
-Automated tests from the app directory: python -m unittest discover -s tests
+SubForge 1.8.9 | Verification checklist for Windows x64
 
-1.8.8 | Short verification
-Select the same JUQ-377 MP4, Ultimate Accuracy, start 2:23:00, duration
-5:00. Use the same audio track, sensitivity 70, gap 20, AI denoising on,
-enhanced recovery on and Limit Kotoba off. Keep dual review and Recheck
-suspicious audio on. Leave manual names blank unless already confirmed.
+Use your own short test files in a writable folder. Start with a clean
+output name so a previous result cannot hide missing dependencies.
 
-On Advanced enable Listen for quiet speech in gaps and Open progress page
-when processing starts. Keep the audio limit at 0 for this test. On Cache
-enable transcript reuse and select New translation using cached speech.
-The first run should log new gap windows unless already scanned in 1.8.8.
-Listen around 2:25:35 and 2:27:51. Report missed speech or invented text.
+Japanese SRT test without audio or speech models
+  Start Ollama with qwen3:14b installed. Save the following two blocks as
+  UTF-8 text named Sample.ja.srt. Check that the extension is not .txt.
 
-Repeat the same preview with New translation using cached speech selected
-again. Compare Quiet recovery counts and Stage time for audio recheck.
-Matching windows should now be cached. Model loading, the existing cue
-checks, and translation still take time. Save both Local reports and the
-new English SRT and Review JSON. The Batch report is useful for failures.
+1
+00:00:01,000 --> 00:00:03,000
+おはようございます。
 
-For overnight jobs leave quiet recovery off until you have checked the
-results. You can keep progress monitoring on with or without the scan.
+2
+00:00:04,000 --> 00:00:06,000
+今日はいい天気ですね。
 
-Earlier version tests follow.
+  Open Start.cmd. Select Sample.ja.srt, External SRT and Full movie.
+  Turn off Japanese transcript only and diagnostic comparisons.
+  Check setup should require the translator and skip speech models.
+  Run locally and confirm. Look for Sample.en.srt with a greeting and
+  a comment about the weather. The precise wording can vary.
 
-1.8.6 | JUQ-377 verification
+MP4 and preflight
+  1. Select a Japanese MP4 and a two-minute passage containing speech.
+  2. Choose an audio track number that does not exist. Check setup should
+     report a track error and preview warning without starting the queue.
+  3. Correct the track. Check the output path and model list. Run locally
+     and confirm the intentional preview. Load the SRT on the full movie
+     and seek to the selected range to check timing.
+  4. Reset Full movie. Check the selected output and destination space.
 
-Choose the original MP4. Use Ultimate Accuracy, sensitivity 70, gap 20,
-enhanced recovery and AI denoising on, Limit Kotoba off, Dual review and
-Recheck suspicious audio on. Save review reports. On Cache choose New
-translation using cached speech. On Advanced choose the movie, set the
-limit to 0 and enable Listen for quiet speech in gaps. Paste these aliases
-for this movie only. Adjust if the Japanese transcript spells names differently.
+Optional batch checks
+  - Select several files. Check setup should list each destination and
+    leave the queue idle. Try a writable share if you normally use one.
+  - Enable the progress page on Advanced. Confirm the dashboard shows
+    SubForge, progress and the expected filenames.
+  - Repeat a completed run with Normal / resume. Check for reuse.
+    Choose New translation using cached speech to test a new English pass.
+  - For an unfinished queue, use Resume unfinished batch and verify the
+    saved options in the report before confirming.
+  - Compare quiet recovery on the same passage with one setting changed.
+    Listen to dialogue and silence. More captions alone do not prove
+    higher accuracy.
 
-ユナ=Yuna;ゆな=Yuna;ゆうな=Yuna;サラ=Sara;サラン=Sara;サトシ=Satoshi;さとし=Satoshi
+Developer tests
+  After installing the runtime, open Command Prompt in the folder that
+  contains Start.cmd. Run the following command on one line.
 
-Test 1. Start 2:23:00 and duration 5:00. Look for Quiet gap recovery
-in the Local log. Listen around 2:25:35. A rejected candidate may mean
-the two passes disagreed. Check any recovered lines against the audio.
+"%LOCALAPPDATA%\EvelK\Subtitles-v11\Scripts\python.exe" -m unittest discover -s tests -v
 
-Test 2. Full movie with the same settings. Select New translation using
-cached speech again. Check 26:40, 46:14 and 52:16 for Sara and 4:12
-and 23:52 for Yuna. Check quality counts, shortening retries and the
-review report. An unlimited recheck does not force recovery of a line.
-
-For a batch test select two different files. Change the list on one,
-switch to the second and back. Check that each list is independent.
-Keep Local, Review, Dual and the final SRT. Info is optional.
-
-Earlier regression tests follow. Confirmed names are now on Advanced.
-
-1.8.5 | Prior verification
-Run a fresh translation of a familiar cached movie with Ultimate Accuracy.
-Keep the same confirmed names and settings as the prior run. Open local
-reports and compare the Quality line, Review and Info counts and Dual
-decisions. Review over_width, fast and perspective cases against the audio.
-Check that each caption has at most two lines. Inspect any split captions
-for timing. Look for the same subject in consecutive exchanges.
-
-For an exact excerpt set Start and Duration under Preview & input, then
-use Extract exact preview from English SRT under Cache. Pick the finished
-English file. Compare wording and line breaks on the original timeline.
-For a generalization test choose a different movie and clear old names.
-
-1.8.5 | Short cached comparison for SGKI-067
-
-Use the original MP4 in the same location and choose External SRT.
-Choose Ultimate Accuracy. Under Preview & input enter Start 43:00 and
-Duration 8:00. Keep the original audio track.
-Speech: sensitivity 70, Rescan long gaps enabled, Gap 20, Enhanced audio
-recovery on, AI denoising ON to match the cached 1.8.0 full movie.
-Leave Limit Kotoba off. Keep Japanese-only and diagnostics off.
-Under Quality enable Dual review and Recheck suspicious audio.
-Leave the standard checks enabled.
-Optional confirmed names for this title only:
-上原愛=Uehara Ai;小倉優菜=Yuna Ogura;小倉由菜=Yuna Ogura;ゆなちゃん=Yuna;ユナちゃん=Yuna
-Cache: keep transcripts enabled, select New translation using cached speech
-and verify the primary tag is qwen3:14b. Run locally.
-
-Expect Speech cache hit | full timeline for preview. A hit skips Stage 1
-and produces no new Speech JSONL. If you see a miss, check the exact movie
-path, range, audio track, profile and AI checkbox. A miss starts speech.
-Expect Targeted audio in the Local log even on a speech cache hit.
-Compare Reading entries in the Local report and original_ja against
-translation_ja in review JSON. Check speaker_parts at 45:38. Check for
-a high-priority quantity warning at 48:34. A new audio reading can differ
-between runs. If the number is disputed and reappears, expect [unclear].
-Check which readings agree in the review JSON and look for Focused review.
-At 48:16 check Yuna's name. At 48:34 listen to the source before accepting
-any number. At 49:11 check whether the English fits the game of tag.
-The dual summary shows selections, decisions and elapsed review time.
-Check 44:16 for Uehara Ai and 47:37 through 47:41 for a single Now?
-Look at 45:38 for the question and reply about the rental car, and
-49:40 for the line about 100 cameras. Avoid treating an uncertain line
-as a confirmed correction. Compare against your previous full SRT.
-
-Optional follow-up: Start 3:00, Duration 6:00 for the name at 5:00,
-the question at 5:39 and speaker direction at 7:41.
-For a controlled A/B run, repeat the same preview with Dual review off
-and the same glossary. Use New translation using cached speech again.
-For normal processing, choose Full movie and clear movie-specific names.
-
-Useful files: Local-*.txt and Dual-*.json under Open local reports,
-plus the new English SRT and review JSON beside the movie.
+  The tests use generated media and simulated model responses. Test a
+  real translation separately to verify your local models and hardware.
+  Remove personal filenames, paths and dialogue from public reports.
