@@ -294,7 +294,7 @@ def dialog(root,paths,opts,check_only,accept):
     from tkinter.scrolledtext import ScrolledText
     from queue import Queue
     win=tk.Toplevel(root)
-    win.title('SubForge 1.8.22  |  Check setup')
+    win.title('SubForge 1.9.0 beta  |  Check setup')
     win.transient(root)
     win.geometry(f'{min(850,root.winfo_screenwidth()-60)}x{min(640,root.winfo_screenheight()-100)}')
     win.grab_set()

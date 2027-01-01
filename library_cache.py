@@ -91,7 +91,7 @@ def manage(parent):
     refresh()
     ttk.Button(w,text='Remove selected transcripts',command=delete).pack(pady=8)
 
-def queuefile():return qc.reports().parent/'Unfinished18.json'
+def queuefile():return qc.reports().parent/'Unfinished190beta.json'
 def queue(paths,config,log):
     try:
         if not paths:queuefile().unlink(missing_ok=True)

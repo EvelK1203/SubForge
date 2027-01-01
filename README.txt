@@ -1,4 +1,6 @@
-SubForge 1.8.22 for Windows x64
+SubForge 1.9.0 beta 1 | Open docs/BETA-1.9.0.md first.
+
+Translation instructions inherited from SubForge 1.8.22
 Japanese-to-English subtitles by EvelK
 
 Start here

@@ -970,6 +970,7 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
                 log('Saved '+str(out))
                 if hasattr(log,'summaries'):log.summaries.append(summary)
             else:job['reused']=True;log('Reusing existing English SRT: '+str(out))
+            if hasattr(log,'srt_ready'):log.srt_ready(out)
             dest=out
             if settings.get('burn') and p.suffix.lower()=='.mp4':
                 monitor.change('hardcoding')
@@ -1010,8 +1011,8 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
 def main():
     import tkinter as tk
     from tkinter import ttk,filedialog,messagebox
-    root=tk.Tk();root.title('SubForge 1.8.22  |  EvelK')
-    prefs=Path(os.environ['LOCALAPPDATA'])/'EvelK'/'subtitles1814.json'
+    root=tk.Tk();root.title('SubForge 1.9.0 beta 1  |  EvelK')
+    prefs=Path(os.environ['LOCALAPPDATA'])/'EvelK'/'subtitles190beta.json'
     prefs.parent.mkdir(parents=True,exist_ok=True)
     from branding import window_logo
     root.configure(bg='#12293b')
@@ -1028,6 +1029,16 @@ def main():
     row=ttk.Frame(f);row.pack(fill='x')
     ttk.Button(row,text='Choose movies or Japanese SRTs',command=choose).pack(side='left')
     ttk.Label(row,textvariable=count).pack(side='right')
+    import video_queue as vq
+    video_jobs=[]
+    operation=tk.StringVar(value=vq.MODES[0])
+    quality_mode=tk.StringVar(value=next(iter(vq.MODELS)))
+    actions=ttk.Frame(f);actions.pack(fill='x',pady=(8,0))
+    ttk.Label(actions,text='Processing mode').pack(side='left')
+    ttk.Combobox(actions,textvariable=operation,values=vq.MODES,state='readonly',width=23).pack(side='right')
+    restore_row=ttk.Frame(f)
+    ttk.Label(restore_row,text='Restoration').pack(side='left')
+    ttk.Combobox(restore_row,textvariable=quality_mode,values=tuple(vq.MODELS),state='readonly',width=23).pack(side='right')
     mode=tk.StringVar(value='External SRT')
     outputs=('External SRT','Embedded subtitles','Hardcoded MP4')
     outputrow=ttk.Frame(f);outputrow.pack(fill='x',pady=(8,0))
@@ -1040,7 +1051,7 @@ def main():
     picker=ttk.Combobox(profilebar,textvariable=selected,values=tuple(presets.BY_LABEL),state='readonly',width=23)
     picker.pack(side='right')
     hint=tk.StringVar()
-    ttk.Label(f,textvariable=hint,foreground='#006D68').pack(anchor='w',pady=(4,0))
+    hint_label=ttk.Label(f,textvariable=hint,foreground='#006D68');hint_label.pack(anchor='w',pady=(4,0))
     detail=tk.StringVar()
     ttk.Label(f,textvariable=detail,wraplength=435).pack(anchor='w',pady=(3,5))
     advanced_open=False
@@ -1453,10 +1464,22 @@ def main():
     ttk.Button(media,text='Check embedded tracks',command=inspect_file).pack(fill='x',pady=4)
     ttk.Button(media,text='Copy embedded MP4 tracks to MKV',command=convert).pack(fill='x')
     def start(check=False):
+        if operation.get()!=vq.MODES[0]:
+            try:
+                if clock(minutes.get()) or clock(offset.get()) or only.get() or comparison.current():
+                    raise ValueError('Use Full movie and disable Japanese-only and diagnostics. For a short test select a separate MP4 clip.')
+                if not vq.setup(paths,vq.MODELS[quality_mode.get()]):return
+                if operation.get()==vq.MODES[1]:
+                    if check:messagebox.showinfo('Video queue','MP4 inputs and launcher found. Models are checked by Kukkiri at runtime.')
+                    else:
+                        video_jobs.append(vq.create(paths,None,vq.MODELS[quality_mode.get()]))
+                        root.destroy()
+                    return
+            except Exception as exc:messagebox.showerror('Video queue',str(exc));return
         if advanced_open and tabs.select()==str(compare_tab):
             messagebox.showinfo('Compare','Choose the files and models on Compare, then use Run comparison inside that tab.')
             return
-        if not check and lc.queuefile().is_file() and not comparison.current():
+        if operation.get()==vq.MODES[0] and not check and lc.queuefile().is_file() and not comparison.current():
             if not messagebox.askyesno('Replace saved batch list?', 'Starting a new job replaces the unfinished file list. Individual translation checkpoints are kept. Continue?'):return
         try:
             seconds=clock(minutes.get())
@@ -1507,13 +1530,16 @@ def main():
             if not 1<=index<=99 or not paths:raise ValueError('Choose input files and an audio track from 1 to 99.')
             opts=[seconds,settings,index-1,export.get(),KOTOBA if model.current() and profile.get() not in pf.DUAL else 'large-v3',dialogue.get(),second.get(),save_titles(check),mode.get()==outputs[1],japanese.get(),default.get()]
         except (OSError,ValueError,OverflowError) as exc:messagebox.showerror('Check settings',str(exc));return
+        if operation.get()==vq.MODES[2] and opts[8] and opts[9]:settings['save_ja']=True
         inspect_batch(list(paths),opts,check)
     def inspect_batch(items,opts,check=False,resuming=False):
         import preflight
         def accept():
             if not resuming:persist()
             paths[:]=items
-            config.extend(opts)
+            if not resuming and operation.get()==vq.MODES[2]:
+                video_jobs.append(vq.create(paths,opts,vq.MODELS[quality_mode.get()]))
+            else:config.extend(opts)
             root.destroy()
         preflight.dialog(root,items,opts,check,accept)
     def resume_queue():
@@ -1537,6 +1563,24 @@ def main():
         try:
             revise(Path(src),apply_edits(Path(changes)));messagebox.showinfo('Saved','Edited copy saved beside the original.')
         except Exception as exc:messagebox.showerror('Could not apply edits',str(exc))
+    def refresh_mode(*_):
+        if operation.get()!=vq.MODES[0]:
+            restore_row.pack(after=actions,fill='x',pady=(6,0))
+        else:restore_row.pack_forget()
+        if operation.get()==vq.MODES[1]:
+            outputrow.pack_forget()
+            profilebar.pack_forget()
+        else:
+            outputrow.pack(before=hint_label,fill='x',pady=(8,0))
+            profilebar.pack(before=hint_label,fill='x',pady=(6,0))
+    operation.trace_add('write',refresh_mode)
+    def resume_video():
+        try:
+            folder=vq.choose_resume()
+            if folder:
+                video_jobs.append(folder)
+                root.destroy()
+        except Exception as e:messagebox.showerror('Video queue',str(e))
     runbar=ttk.Frame(f)
     runbar.pack(fill='x',pady=12)
     ttk.Button(runbar,text='Check setup',command=lambda:start(True)).pack(side='left',fill='x',expand=True)
@@ -1545,7 +1589,11 @@ def main():
     folder=Path(os.environ['LOCALAPPDATA'])/'EvelK'/'SubtitleReports'
     folder.mkdir(parents=True,exist_ok=True)
     ttk.Button(f,text='Open local reports',command=lambda:os.startfile(str(folder))).pack(fill='x',pady=5)
+    ttk.Button(f,text='Resume video queue',command=resume_video).pack(fill='x')
     root.mainloop()
+    if video_jobs:
+        vq.dashboard(video_jobs[0])
+        return
     if config or manual or manual_burn:
         start_time=time.monotonic()
         path=folder/datetime.datetime.now().strftime('Local-%Y%m%d-%H%M%S-%f.txt')
@@ -1561,7 +1609,7 @@ def main():
                     dest=mux(*manual,log=log,mkv=manual_format[0])
                     if manual_open[0]:os.startfile(str(dest.parent))
                 else:
-                    log(f'SubForge 1.8.22 | Start {config[1]["start"]}s | Duration {config[0] or "to end"} | {config[1]}')
+                    log(f'SubForge 1.9.0 beta | Start {config[1]["start"]}s | Duration {config[0] or "to end"} | {config[1]}')
                     if not config[1].get('compare'):
                         remaining=list(paths)
                         lc.queue(remaining,config,log)

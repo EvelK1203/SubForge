@@ -139,7 +139,7 @@ def run(source,reference,tags,log=print,fresh=False,paired=False,reconcile=False
         jobs=[(next((k for k in ('qwen4:35b-a3b','qwen4:latest') if k in models),n)
                if n=='qwen4:35b-a3b' else n,r) for n,r in jobs]
     write(folder/'Inputs.json',dict(source=source.name,reference=reference.name if reference else None,
-        source_hash=signature(rows),reference_hash=signature(ref),models=jobs,version='1.8.22',
+        source_hash=signature(rows),reference_hash=signature(ref),models=jobs,version='1.9.0 beta',
         fresh=fresh,profile=app.pf.ULTIMATE,dual=bool(paired),reconcile=reconcile,check_text=check_text,monitor_memory=measure,auto_names=False))
     # Preserve all input IDs even where normal import would filter noise.
     risk={i for i,(_,_,text) in enumerate(rows,1) if not re.search(app.JP,text)}

@@ -211,7 +211,7 @@ def main():
     import tkinter as tk
     from tkinter import ttk, filedialog, messagebox
     root = tk.Tk()
-    root.title('SubForge 1.8.22  /  Classic')
+    root.title('SubForge 1.9.0 beta  /  Classic')
     from branding import window_logo
     root.configure(bg='#13283b')
     tk.Label(root,text='Japanese  →  English',font=('Segoe UI',19,'bold'),bg='#13283b',
