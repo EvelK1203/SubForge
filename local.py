@@ -1,6 +1,13 @@
 """Japanese transcription + offline, contextual translation. No automatic uploads."""
 import os, sys, json, re, time, hashlib, traceback, textwrap, datetime, http.client
 from pathlib import Path
+import safeguards as safe
+import sentence_links as sentences
+import presets
+import film_context as film
+import continuity
+import sentence_layout
+import context_checks as cc
 import movie_names, quiet_scan, batch_progress, gap_cache
 import quality as qc, readings, finishing
 import library_cache as lc, editorial, isolation
@@ -34,13 +41,17 @@ def ready():
         models=api('tags')['models']
     except OSError as ex:
         raise RuntimeError('Start Ollama on this PC, then retry.') from ex
-    if not any(m['name']==MODEL and not m.get('remote_host') for m in models):
+    if not any(m['name']==MODEL and not m.get('remote_host') and not m.get('remote_model') and 'cloud' not in MODEL.lower() for m in models):
         raise RuntimeError(f'Local model {MODEL} unavailable. Check the exact installed Ollama name.')
 
 def parse(p):
     return parse_text(p.read_text(encoding='utf-8-sig'))
 
-def parse_text(text):
+def import_ja(path,profile,log=lambda msg:None):
+    if profile!=pf.ULTIMATE:return parse(path)
+    return film.normalize(parse_text(path.read_text(encoding='utf-8-sig'),allow_overlap=True),log)
+
+def parse_text(text,allow_overlap=False):
     s=text.strip()
     rows=[]
     for block in re.split(r'\n[ \t]*\n+',s):
@@ -50,7 +61,7 @@ def parse_text(text):
             if not re.fullmatch(r'\d+:[0-5]\d:[0-5]\d,\d{3}',t):raise ValueError('Invalid time '+t)
             return sum(n*int(x) for n,x in zip([3600000,60000,1000,1],re.split('[:,]',t)))
         a,b=map(ms,re.split(r'\s*-->\s*',lines[1].strip()))
-        if a>=b or (rows and rows[-1][1]>a):raise ValueError('Source overlap or invalid cue at '+stamp(a))
+        if a>=b or (not allow_overlap and rows and rows[-1][1]>a):raise ValueError('Source overlap or invalid cue at '+stamp(a))
         rows.append((a,b,' '.join(lines[2:]).strip()))
     return rows
 
@@ -61,6 +72,8 @@ SYSTEM="""You translate Japanese dialogue into natural concise English subtitles
 SYSTEM+=" Japanese speakers may refer to themselves as Mom or Dad. Resolve roles from surrounding turns. Translate common gestures and implied subjects naturally. Keep Japanese names consistent, never anglicize them. Follow supplied name spellings. Earlier matching Japanese terms are examples for name consistency, not translations to copy. Ignore incorrect earlier examples. Preserve who did what. Avoid literal nonsense or web outros from faulty audio."
 SYSTEM+=" Use preceding questions and following replies to resolve pronouns. In family dialogue, check who is speaking to whom before translating kinship terms. Interpret gestures from context, e.g. 万歳 when dressing means arms up. Use the full sentence across adjacent cues without repeating its translation. If source wording is implausible do not silently invent missing details. Flag uncertainty."
 SYSTEM+=" Speak in everyday English. Use brief replies, contractions and the correct direction of address. Keep turns short enough for the stated seconds, never changing the meaning. Preserve doubt, questions and negation. A mother referring to herself as お母さん in direct speech often means I. Do not add a speaker label."
+SYSTEM+=safe.STYLE
+
 def request(rows,ids,previous,names,review,meta,simple=False,profile=pf.STANDARD):
     if simple and len(ids)!=1:raise ValueError('Single caption required')
     fields={}
@@ -79,13 +92,26 @@ def request(rows,ids,previous,names,review,meta,simple=False,profile=pf.STANDARD
         a,b,t=rows[i-1]
         if profile==pf.ULTIMATE and not any(editorial.bounds(rows,k)[0]<=i<=editorial.bounds(rows,k)[1] for k in ids):continue
         if profile in (pf.ENHANCED,pf.MAXIMUM) and not any(max(a-rows[k-1][1],rows[k-1][0]-b)<=12000 for k in ids):continue
-        context.append(dict(id=i,ja=t,recognition=meta.get(a,{}),start=round(a/1000,2),seconds=round((b-a)/1000,2),prior=previous.get(str(i),{}).get('en','')))
+        context.append(dict(id=i,ja=t,recognition=meta.get(a,{}),start=round(a/1000,2),seconds=round((b-a)/1000,2),prior='' if previous.get(str(i),{}).get('unsure') else previous.get(str(i),{}).get('en','')))
+    if profile in pf.DUAL:
+        for c in context:
+            if c['id'] in ids:
+                linked=sentences.links(rows,c['id'],previous)
+                if linked:c['linked']=linked
     if profile==pf.ULTIMATE:
         for c in context:
-            c['recognition']={k:v for k,v in c['recognition'].items() if k not in ('audio_windows','original_ja','translation_ja','audio_consensus','reading_decision')}
+            if c['recognition'].get('source_warning') or safe.unsupported(c['ja'],c['prior'],names):
+                c['prior']=''
+            c['recognition']={k:v for k,v in c['recognition'].items() if k not in ('audio_windows','third_reading','original_ja','translation_ja','audio_consensus','reading_decision','film')}
     # Carry matching names across distant scenes, without supplying the whole script.
     terms=set(re.findall(r'[ァ-ヺー]{2,}|[一-鿿]{2,}(?=さん|くん|君|ちゃん|先生)', ' '.join(rows[k-1][2] for k in ids)))
     examples=[]
+    # Carry up to three verified preceding turns across translation batches.
+    if profile==pf.ULTIMATE:
+        for c in reversed(context):
+            if c['id']<min(ids) and c['prior'] and '[unclear]' not in c['prior'].lower():
+                examples.insert(0,dict(ja=c['ja'][:150],en=c['prior'][:150]))
+                if len(examples)==3:break
     for k in range(ids[0]-radius-2,0,-1):
         if profile==pf.ULTIMATE and k<editorial.bounds(rows,min(ids))[0]:break
         prior=previous.get(str(k))
@@ -128,14 +154,22 @@ def request(rows,ids,previous,names,review,meta,simple=False,profile=pf.STANDARD
         # Stable local IDs avoid prompting with different absolute cue numbers.
         mapping={str(k):str(n) for n,k in enumerate(ids,1)}
         obj=json.loads(body['messages'][1]['content'])
-        if simple:obj['id']=1
+        body['messages'][0]['content']+=film.GUIDE
+        if simple:
+            obj['id']=1
+            obj['film']=film.evidence(meta.get(rows[ids[0]-1][0],{}),previous)
         else:
             obj['target']=[int(mapping[str(k)]) for k in ids]
             for c in obj['context']:
                 old_id=str(c['id'])
+                if old_id in mapping:
+                    hint=film.evidence(meta.get(rows[int(old_id)-1][0],{}),previous)
+                    if hint:c['film']=hint
                 c['id']=int(mapping[old_id]) if old_id in mapping else 'context-'+str(c['start'])
         body['messages'][1]['content']=json.dumps(obj,ensure_ascii=False)
         body['format']=dict(schema,properties={mapping[k]:v for k,v in fields.items()},required=list(mapping.values()))
+    if profile in pf.DUAL and any('linked' in c for c in context):
+        body['messages'][0]['content']+=sentences.GUIDE
     response=api('chat',body)
     if response.get('done_reason')=='length':raise ValueError('Translation token limit')
     data=json.loads(response['message']['content'])
@@ -260,11 +294,17 @@ def shared_names(rows,manual,log):
     log('Name glossary: '+json.dumps(names,ensure_ascii=False))
     return names
 
-def translate(rows,risk,checkpoint,log,names,second,meta,recheck,auto,metrics=None,profile=pf.STANDARD,dual=False,monitor=None):
+def translate(rows,risk,checkpoint,log,names,second,meta,recheck,auto,metrics=None,profile=pf.STANDARD,dual=False,monitor=None,reviewer=opinion.REVIEWER,relisten=None,check_text=True):
     locks=dict(names) if profile==pf.ULTIMATE else {}
-    dual=dual and profile==pf.ULTIMATE
+    dual=dual and profile in pf.DUAL
+    for a,b,t in rows:
+        issue=safe.source_risk(t)
+        if issue:
+            meta.setdefault(a,{})['source_warning']=issue
+            log(f'Source review | {stamp(a)} | {issue}')
     key=hashlib.sha256((MODEL+SYSTEM+str(names)+srt(rows)+str((second,recheck,auto))).encode()).hexdigest()
     if profile!=pf.STANDARD:key+=profile+('-175' if profile==pf.MAXIMUM else ('-186-dual' if dual else '-186') if profile==pf.ULTIMATE else '')
+    key+=str(('1822' if profile==pf.ULTIMATE else '1818',reviewer if dual else None,bool(relisten),check_text))
     state=cp.load(checkpoint,key,len(rows),log)
     log('Local checkpoint '+str(cp.slots(checkpoint)[0]))
     if 'glossary' not in state:
@@ -327,8 +367,17 @@ def translate(rows,risk,checkpoint,log,names,second,meta,recheck,auto,metrics=No
                     result[str(i)]=dict(old,unsure=True,retry='kept draft after quality check')
                 if profile==pf.ULTIMATE and opinion.duplicate(done,i,old['en'],new['en']):
                     result[str(i)]=dict(old,unsure=True,retry='kept draft after duplicate check')
-                if profile==pf.ULTIMATE and finishing.shift(rows[i-1][2],old['en'],new['en']):
+                if profile==pf.ULTIMATE and finishing.shift(rows[i-1][2],old['en'],new['en']) and not film.repair_direction(rows[i-1][2],old['en'],new['en']):
                     result[str(i)]=dict(old,perspective_block=new['en'],unsure=True)
+                block=safe.revision(rows[i-1][2],old['en'],new['en'],names)
+                if profile==pf.ULTIMATE:block=block or film.veto(rows[i-1][2],old['en'],new['en'])
+                if profile in pf.DUAL:
+                    link_ctx={'linked':sentences.links(rows,i,done)}
+                    block=block or sentences.conflict(link_ctx,old['en'],new['en'])
+                if block:
+                    result[str(i)]=dict(old,unsure=True,review_block=block)
+                    log(f'Review blocked | {i} | {block}')
+                    continue
                 if new.get('artifact'):result[str(i)]['artifact']=True
                 if old['en']!=result[str(i)]['en']:log(f"Revised {i} | {old['en']} -> {result[str(i)]['en']}")
             state['checked'].extend(ids)
@@ -380,7 +429,7 @@ def translate(rows,risk,checkpoint,log,names,second,meta,recheck,auto,metrics=No
         item['unsure']=True
         outcome='skipped'
         candidate=None
-        if (not item.get('artifact') and not qc.weak(meta.get(a,{})) and not sound(t)
+        if (not safe.source_risk(t) and not item.get('artifact') and not qc.weak(meta.get(a,{})) and not sound(t)
                 and not qc.stock(t) and re.search(JP,t) and len(t)<=200
                 and item['en'].strip().lower()=='[unclear]'):
             try:
@@ -399,6 +448,20 @@ def translate(rows,risk,checkpoint,log,names,second,meta,recheck,auto,metrics=No
         state['rescues'][k]=outcome
         log(f'{stamp(a)} | cue {i} | {item["retry"]} | {outcome} | {pos}/{len(pending)}')
         save_progress()
+    if not dual and profile in pf.DUAL:
+        validations=state.setdefault('source_checks',{})
+        for i,(a,b,t) in enumerate(rows,1):
+            k=str(i)
+            item=done[k]
+            if not safe.source_risk(t) or rescue.marker.search(item['en']):continue
+            if k not in validations:
+                validations[k]=safe.validate(api,MODEL,t,item['en'],names)
+                if not validations[k]['supported']:safe.withhold(item,item['en'])
+                save_progress()
+        if metrics is not None:metrics['source_checks']=validations
+    if dual and profile==pf.MAXIMUM:
+        if monitor:monitor.change('dual review')
+        opinion.run(rows,risk,meta,names,state,api,save_progress,log,metrics,MODEL,reviewer)
     if profile==pf.ULTIMATE:
         # Manual spellings override automatic full-name suggestions.
         hints={k:v for k,v in names.items() if len(v.split())>=2 and not any(m in k or k in m for m in locks)}
@@ -413,7 +476,7 @@ def translate(rows,risk,checkpoint,log,names,second,meta,recheck,auto,metrics=No
                 attempt2=attempt([i],True)
                 if attempt2:
                     fixed=attempt2[k]
-                    if not (opinion.screen(done,i,opinion.context(rows,i,checks),done[k]['en'],fixed['en'],checks) or problems(fixed['en']) or fixed.get('artifact') or editorial.polarity(t,fixed['en'])):
+                    if not (opinion.screen(done,i,opinion.context(rows,i,checks,done),done[k]['en'],fixed['en'],checks) or problems(fixed['en']) or fixed.get('artifact') or editorial.polarity(t,fixed['en'])):
                         done[k]=fixed
             state['locks_checked']=True
             save_progress()
@@ -428,9 +491,35 @@ def translate(rows,risk,checkpoint,log,names,second,meta,recheck,auto,metrics=No
         if metrics is not None:
             metrics['focused']=dict(collections.Counter(x['decision'] for x in state.get('focused',{}).values()))
             metrics['audio_readings']=dict(collections.Counter(meta[a]['reading_decision'] for a,_,_ in rows if 'reading_decision' in meta.get(a,{})))
+        if check_text:
+            for i,(a,b,t) in enumerate(rows,1):
+                item=done[str(i)]
+                if not rescue.text_defect(item['en']) or item.get('defect_before'):continue
+                item['defect_before']=item['en']
+                try:replacement=attempt([i],True)
+                except (OSError,RuntimeError) as exc:
+                    log('Text repair unavailable | '+str(exc))
+                    replacement=None
+                if replacement:
+                    new=replacement[str(i)]
+                    if not new.get('artifact') and not new['unsure'] and not rescue.text_defect(new['en']) and not opinion.screen(done,i,opinion.context(rows,i,checks,done),item['en'],new['en'],checks):
+                        item.update(en=new['en'],retry='repaired text defect')
+            save_progress()
         if dual:
             if monitor:monitor.change("dual review")
-            opinion.run(rows,risk,meta,checks,state,api,save_progress,log,metrics)
+            opinion.run(rows,risk,meta,checks,state,api,save_progress,log,metrics,MODEL,reviewer,contextual=True)
+        if check_text:
+            for item in done.values():
+                defect=rescue.text_defect(item['en'])
+                if defect:item.update(en='[unclear]',unsure=True,retry=defect)
+        safe.inspect(rows,done,checks,log)
+        if relisten:
+            if 'relisten' not in state:
+                if monitor:monitor.change('unclear audio retry')
+                state['relisten']=rescue.relisten(*relisten,rows,done,checks,api,MODEL,log)
+                save_progress()
+            if metrics is not None:metrics['relisten']=state['relisten']
+            log('Audio retry | '+str(state['relisten']))
         movie_names.protect(rows,done,locks)
         for i,(a,_,t) in enumerate(rows,1):
             item=done[str(i)]
@@ -444,11 +533,22 @@ def translate(rows,risk,checkpoint,log,names,second,meta,recheck,auto,metrics=No
                 log(f'Quantity still unsupported | {i} | marked unclear')
             if editorial.missing(t,item['en'],locks):item['missing_lock']=True
             elif editorial.missing(t,item['en'],checks):item.update(unsure=True,missing_hint=True)
-    if metrics is not None:metrics.update(rescue.report(state))
+        if dual:
+            if monitor:monitor.change('sentence review')
+            done=continuity.run(rows,state,meta,checks,api,MODEL,reviewer,save_progress,log,metrics)
+        done=cc.normalize(rows,done,locks,log,metrics)
+        done=cc.mark_chants(rows,done,log,metrics)
+    if profile!=pf.ULTIMATE:safe.inspect(rows,done,names,log)
+    if metrics is not None:
+        if profile==pf.ULTIMATE:
+            metrics['film_context']=dict(collections.Counter(k for a,_,_ in rows for k in meta.get(a,{}).get('film',{})))
+        metrics['safeguards']={k:v.get('guard') or v.get('review_block') for k,v in done.items() if v.get('guard') or v.get('review_block')}
+        metrics.update(rescue.report(dict(state,done=done)))
     return done,names,len(recovered.intersection(state['checked']))
 
-def assemble(rows,done,risk,log,meta,names,adjust,limit,profile=pf.STANDARD):
+def assemble(rows,done,risk,log,meta,names,adjust,limit,profile=pf.STANDARD,protected=None):
     out=[];flags=[];stats=collections.Counter()
+    layout=sentence_layout.plan(rows,done,meta,log,stats) if profile==pf.ULTIMATE else {}
     for i,(a,b,ja) in enumerate(rows,1):
         item=done[str(i)]
         t=' '.join(item['en'].split())
@@ -465,14 +565,26 @@ def assemble(rows,done,risk,log,meta,names,adjust,limit,profile=pf.STANDARD):
             log(f'{stamp(a)} corrected spelling | {t} -> {fixed}')
             t=fixed
         turns=editorial.dialogue(t) if profile==pf.ULTIMATE else []
-        if profile==pf.ULTIMATE:t=' '.join(turns) if turns else editorial.polish(t.replace('|',' '))
-        if adjust and len(t)*1000>21*(b-a):
+        if i in layout:
+            t=qc.spelling(ja,layout[i],names)
+            if protected is not None:protected.append((a,b,t))
+        elif profile==pf.ULTIMATE and not item.get('joined'):t=' '.join(turns) if turns else sentences.polish(rows,done,i,t.replace('|',' '),editorial.polish)
+        if adjust and i not in layout and not item.get('joined') and len(t)*1000>21*(b-a):
             end=qc.end_time(rows,i,t,limit)
             if end>b:stats['extended']+=1;b=end
         reasons=[]
+        if item.get('chant'):reasons.append('possible chant')
+        if profile==pf.ULTIMATE:
+            if film.direction(ja,t)<0:reasons.append('contradicted speaker roles')
+            if film.fragment(t):reasons.append('incomplete sentence')
+            if info.get('evidence') in ('dialogue recovery','weighted dialogue','confirmed overlapping turns'):reasons.append(info['evidence'])
         if item.get('retry') and item['retry']!='smaller batch':reasons.append(item['retry'])
         if t=='[unclear]' and 'unresolved translation' not in reasons:reasons.append('unresolved translation')
+        for issue in (info.get('source_warning'),item.get('review_block'),item.get('guard')):
+            if issue and issue not in reasons:reasons.append(issue)
         if info.get('kotoba') and info.get('evidence')!='cross-model agreement':reasons.append('Kotoba reconciliation')
+        if info.get('evidence')=='word timing corroborated':reasons.append('word timing corroborated')
+        if info.get('address_before'):reasons.append('address spelling reconciled')
         if info.get('evidence')=='offset confirmed':reasons.append('offset confirmation')
         if info.get('evidence') in ('split confirmation','enhanced confirmation'):reasons.append(info['evidence'])
         if profile==pf.ULTIMATE:
@@ -508,14 +620,22 @@ def assemble(rows,done,risk,log,meta,names,adjust,limit,profile=pf.STANDARD):
                 decision=item['dual']['decision']
                 if decision=='changed':reasons.append('dual revision')
                 if decision in ('error','unavailable'):reasons.append('dual review incomplete')
+            if str(info.get('evidence','')).startswith('whisper original'):reasons.append('whisper recovery')
+            if info.get('evidence')=='speech consensus':reasons.append('speech consensus')
             if info.get('evidence')=='AI confirmation':reasons.append('AI confirmation')
-            if editorial.polarity(ja,t):reasons.append('possible missing negative')
+            if editorial.polarity(ja,t):
+                ids=item.get('group_ids')
+                if not ids or editorial.polarity(''.join(rows[k-1][2] for k in ids),
+                                                ' '.join(done[str(k)]['en'] for k in ids)):
+                    reasons.append('possible missing negative')
         if info.get('edge'):reasons.append('near window boundary')
         if info.get('evidence')=='Large-v3 fallback':reasons.append('Kotoba unavailable')
         if info.get('evidence')=='single model for review':reasons.append('single model for review')
         if info.get('approx'):reasons.append('phonetic or repeated phrase match')
         if info.get('conflict'):reasons.append('speech models disagree')
         if profile!=pf.STANDARD and pf.phonetic(t):reasons.append('possible phonetic Japanese')
+        if profile in pf.DUAL and sentences.linked(rows,i-1) and sentences.repeated(done[str(i-1)]['en'],t):
+            reasons.append('repeated adjacent clause')
         if item.get('artifact'):reasons.append('possible false caption')
         if info.get('origin')=='recovery':
             stats['recovered in English']+=1
@@ -523,7 +643,7 @@ def assemble(rows,done,risk,log,meta,names,adjust,limit,profile=pf.STANDARD):
 
         if item['unsure'] or problems(t):reasons.append('uncertain')
         if i in risk:reasons.append('check transcript')
-        if i>=3 and not sound(ja) and len(t)>10 and all(done[str(k)]['en'].casefold()==t.casefold() for k in (i-1,i-2)):
+        if i>=3 and not item.get('chant') and not sound(ja) and len(t)>10 and all(done[str(k)]['en'].casefold()==t.casefold() for k in (i-1,i-2)):
             reasons.append('repeated sentence')
         if len(t)>12 and len(t)*1000>21*(b-a):reasons.append('fast')
         if b-a>7000 or b-a<1000:stats['unusual duration']+=1
@@ -542,11 +662,13 @@ def assemble(rows,done,risk,log,meta,names,adjust,limit,profile=pf.STANDARD):
                 if any(len(line)>42 for line in txt.splitlines()):why.append('wide line')
             out.append((left,right,txt))
             if why:
+                why=list(dict.fromkeys(why))
                 flags.append(dict(id=len(out),ja=ja,en=txt.replace('\n',' '),reason=why,start=stamp(left),recognition=info))
                 if profile==pf.ULTIMATE:flags[-1].update(source_id=i,source_start=stamp(a))
-                for field in ('name_before','before_terms','perspective_block','focused','dual'):
+                for field in ('name_before','before_terms','perspective_block','focused','dual','defect_before'):
                     if field in item:flags[-1][field]=item[field]
                 if 'unsupported_number' in item:flags[-1]['rejected_draft']=item['unsupported_number']
+                if 'blocked_text' in item:flags[-1]['rejected_draft']=item['blocked_text']
     if profile==pf.ULTIMATE:
         for flag in flags:flag['priority']=editorial.priority(flag['reason'])
         flags.sort(key=lambda f:({'high':0,'review':1,'info':2}[f['priority']],f['id']))
@@ -606,10 +728,12 @@ def plan_paths(p,seconds,settings,track,export,engine,dialogue,second,books,log,
     stem=p.stem if movie else re.sub(r'\.v1[0-4]\.(?:large|kotoba)\.a[0-9]+\.(?:v[0-9]+|raw)(?:\.r[0-9]+)?$','',base(p))
     root=p.parent/(stem+tag)
     names=movie_names.resolve(books,p)
-    opts=[seconds,track,engine,dialogue,second,names,export,'186']
+    opts=[seconds,track,engine,dialogue,second,names,export,'1818']
     if profile!=pf.STANDARD:
         variant='enhanced' if profile==pf.ENHANCED else ('max-targeted' if settings.get('adaptive') and movie else 'max')
-        opts.append('ultimate-186' if profile==pf.ULTIMATE else variant+('-175' if profile==pf.MAXIMUM else ''))
+        opts.append('ultimate-1822' if profile==pf.ULTIMATE else variant+('-175' if profile==pf.MAXIMUM else ''))
+    if settings.get('deep_whisper'):opts.append('whisper1814')
+    if settings.get('deep_whisper') and movie and tag:root=root.with_name(root.name+'.whisper')
     if settings.get('quiet_scan'):opts.append('gap188')
     prefix=qc.output_stem(p,root,{k:v for k,v in settings.items() if k not in ('open','show_batch','only','save_ja','mkv','burn','profile','adaptive','cache','fresh')},opts,keep or not movie,preview)
     src=Path(prefix+'.ja.srt') if movie else p
@@ -627,14 +751,15 @@ def plan_paths(p,seconds,settings,track,export,engine,dialogue,second,books,log,
 
 def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names,embed,japanese,default):
     global MODEL
-    MODEL=settings.get('translation_model','qwen3:14b')
+    requested_model=MODEL=settings.get('translation_model','qwen3:14b')
     start=settings['start']
     profile=settings.get('profile',pf.STANDARD)
     if profile not in pf.PROFILES:raise ValueError('Unknown speech profile')
     if settings.get('compare'):return compare(paths,seconds,settings,track,engine,log)
     if profile in pf.DUAL:engine='large-v3'
-    log(f'Profile {profile} | local translator {MODEL}')
-    dual=profile==pf.ULTIMATE and settings.get('dual',False) and not settings['only']
+    label=('Custom / ' if settings.get('custom_profile') else '')+presets.LABELS[profile]
+    log(f'Profile {label} | local translator {MODEL}')
+    dual=profile in pf.DUAL and settings.get('dual',False) and not settings['only']
     paths=list(dict.fromkeys(paths))
     monitor=batch_progress.Monitor(paths,log)
     if settings.get('show_batch'):
@@ -659,12 +784,15 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
             results.append(dict(name=p.name,status='FAILED',detail=str(exc),events=[]))
             monitor.finish(p,results[-1])
     if not settings['only'] and any(not out.exists() for _,_,out,*_ in pending):
+        reviewer=settings.get('reviewer',opinion.REVIEWER) if dual else None
+        if MODEL==safe.LARGE:MODEL=safe.choose(api,MODEL,reviewer,settings.get('fallback',True),log)
         ready()
         if dual:
-            opinion.check(api,MODEL)
-            if any(opinion.REVIEWER in (x.get('name'),x.get('model')) for x in api('ps')['models']):
-                opinion.release(api,opinion.REVIEWER)
-            log('Dual review enabled | Qwen primary, Gemma second opinion, Qwen verification')
+            reviewer=settings.get('reviewer',opinion.REVIEWER)
+            opinion.check(api,MODEL,reviewer)
+            if any(reviewer in (x.get('name'),x.get('model')) for x in api('ps')['models']):
+                opinion.release(api,reviewer)
+            log(f'Dual review | {MODEL} primary and judge | {reviewer} reviewer')
     for p,src,out,*_ in pending:
         if p.suffix.lower()!='.mp4' or src.exists() or (out.exists() and not keep and not need_embed):continue
         try:
@@ -689,6 +817,7 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
             preview_meta.pop(src,None)
             log('Cache reuse skipped | '+str(exc))
     missing=[(p,[('ja',src)]) for p,src,out,*_ in pending if not src.exists() and (keep or need_embed or not out.exists()) and p.suffix.lower()=='.mp4']
+    empty_previews=set()
     if missing:
         if settings.get('ai') and not isolation.ready():raise RuntimeError('Run Prepare Ultimate.cmd once or turn off AI denoising.')
         if profile in pf.DUAL:
@@ -696,10 +825,15 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
             try:download_model(KOTOBA,local_files_only=True)
             except Exception as exc:raise RuntimeError('This profile needs Kotoba. Run Prepare Kotoba.cmd once online, or select Enhanced with Large-v3.') from exc
         with status('Stage 1 | Japanese transcription | '+engine,log,monitor):
-            transcribe(missing,track,seconds,engine,settings,log,monitor)
+            empty_previews=transcribe(missing,track,seconds,engine,settings,log,monitor) or set()
         gc.collect()
     if settings['only']:
         for p,src,*_ in pending:
+            if p in empty_previews:
+                if hasattr(log,'completed'):log.completed(p)
+                monitor.finish(p,dict(status='OK',detail='No confirmed dialogue in test range. See Speech report.'))
+                log('Whisper recovery completed with no confirmed dialogue. No SRT written.')
+                continue
             if src.exists() and hasattr(log,'completed'):log.completed(p)
             monitor.finish(p,dict(status='OK' if src.exists() else 'FAILED',detail=str(src)))
             log(('Japanese track available: ' if src.exists() else 'No track: ')+str(src))
@@ -715,7 +849,7 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
             if not out.exists():
                 if not src.exists():
                     job['detail']='Transcript missing. Check the speech report.';log(job['detail']);continue
-                data=parse(src)
+                data=import_ja(src,profile,log) if src==p else parse(src)
                 meta=preview_meta.get(src) or qc.provenance(data,log)
                 recognition=meta.copy()
                 if any(v.get('evidence')=='Large-v3 fallback' for v in meta.values()):
@@ -754,20 +888,33 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
                     if not rows:
                         job['detail']='No retained dialogue after gap scan';log(job['detail']);continue
                     rows=readings.prepare(rows,meta,names,log)
+                    if settings.get('reconcile'):rows=movie_names.reconcile(rows,names,meta,log)
+                    rows=film.prepare(rows,meta,names,log)
                 if rows:
                     monitor.change('model loading')
+                    if requested_model==safe.LARGE and MODEL!=requested_model:
+                        if any(MODEL in (m.get('model'),m.get('name')) for m in api('ps')['models']):
+                            opinion.release(api,MODEL)
+                        MODEL=requested_model
                     with status(f'Stage 2 | Loading {MODEL} into memory',log,monitor):
-                        api('chat',dict(model=MODEL,messages=[],stream=False,keep_alive='5m',options=dict(num_ctx=8192)))
+                        MODEL=safe.choose(api,MODEL,reviewer,settings.get('fallback',True),log,load=True)
+                        log('Active translator | '+MODEL)
                     gpu(log)
                 monitor.change('glossary and checkpoint')
                 with status('Stage 3 | Local translation and quality checks',log,monitor):
                     metrics={}
-                    done,glossary_used,reviewed=translate(rows,risk,checkpoint,log,names,second,meta,settings.get('recheck',True),settings.get('auto',True),metrics,profile,dual,monitor)
+                    done,glossary_used,reviewed=translate(rows,risk,checkpoint,log,names,second,meta,settings.get('recheck',True),settings.get('auto',True),metrics,profile,dual,monitor,
+                        settings.get('reviewer',opinion.REVIEWER),
+                        (p,track,settings.get('audio_limit',60)) if settings.get('retry_audio') and p.suffix.lower()=='.mp4' else None,
+                        settings.get('check_text',True))
                 monitor.change('subtitle export')
+                sentence_items=metrics.get('sentence_review',{}).pop('items',[])
                 job['metrics']=metrics
+                if any('unavailable' in reason for reason in metrics.get('sentence_review',{}).get('decisions',{})):
+                    job['warning']='Some sentence checks were unavailable. Original captions retained for those groups.'
                 if dual:
                     tally=metrics['dual']['decisions']
-                    if tally.get('unavailable') or tally.get('error'):job['warning']='Some secondary checks failed. Primary text retained.'
+                    if tally.get('unavailable') or tally.get('error'):job['warning']='Some secondary checks failed. Check the Dual report for withheld drafts.'
                 for idx,(a,b,t) in enumerate(rows,1):
                     item=done[str(idx)]
                     action=item.get('retry')
@@ -776,15 +923,19 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
                     audit=qc.reports()/('Dual-'+datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f')+'.json')
                     try:
                         entries=[dict(source_id=i,start=stamp(a),ja=t,evidence=meta.get(a,{}),final=done[str(i)]['en'],**done[str(i)]['dual']) for i,(a,b,t) in enumerate(rows,1) if 'dual' in done[str(i)]]
-                        lc.write(audit,dict(source=str(p),summary=metrics['dual'],items=entries,focused=[dict(source_id=int(i),start=stamp(rows[int(i)-1][0]),**v['focused']) for i,v in done.items() if 'focused' in v]))
+                        lc.write(audit,dict(source=str(p),summary=metrics['dual'],sentence_review=dict(metrics.get('sentence_review',{}),items=sentence_items),items=entries,focused=[dict(source_id=int(i),start=stamp(rows[int(i)-1][0]),**v['focused']) for i,v in done.items() if 'focused' in v]))
                         log('Dual audit | '+str(audit))
                     except OSError as exc:log('Dual audit unavailable | '+str(exc))
-                en,flags,stats=assemble(rows,done,risk,log,meta,glossary_used,settings.get('adjust',True),hi,profile)
+                protected=[]
+                en,flags,stats=assemble(rows,done,risk,log,meta,glossary_used,settings.get('adjust',True),hi,profile,protected)
+                if profile==pf.ULTIMATE:
+                    sentence_layout.verify(parse_text(srt(en)),en,protected)
+                    log(f"Formatting summary | {stats.get('sentence punctuation fixes',0)} punctuation fixes | {stats.get('balanced sentence pairs',0)} redistributed pairs")
                 if not en:
                     job['detail']='No usable English cues after filtering.';log(job['detail']);continue
                 counts=collections.Counter(reason for flag in flags for reason in flag['reason'])
-                summary=dict(source=str(p),profile=profile,retry_stats=metrics,japanese=total,filtered_before_translation=total-retained,quiet_added=len(rows)-retained,
-                    recovered_reviewed=reviewed,english=len(en),flagged=len(flags),reasons=dict(counts),
+                summary=dict(source=str(p),profile=profile,translator=MODEL,retry_stats=metrics,japanese=total,filtered_before_translation=total-retained,quiet_added=len(rows)-retained,
+                    recovered_reviewed=reviewed,english=len(en),flagged=len(flags),actionable=sum(f.get('priority')!='info' for f in flags),reasons=dict(counts),
                     observations=stats,recovery_source=sum(x.get('origin')=='recovery' for x in recognition.values()),translation_stage_seconds=round(time.monotonic()-jobstart,1))
                 if profile==pf.ULTIMATE:
                     job['quality']=summary['quality']=finishing.quality(en,flags,stats)
@@ -792,8 +943,14 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
                 summary['names']=glossary_used
                 summary['review_scores']=[dict(start=stamp(a),**info) for a,info in recognition.items() if info.get('origin')=='recovery']
                 log('SUMMARY | '+json.dumps({k:v for k,v in summary.items() if k!='review_scores'},ensure_ascii=False))
-                log(f'{len(en)} cues, {len(flags)} flagged. IDs: '+', '.join(str(f['id']) for f in flags))
+                actionable=[f for f in flags if f.get('priority')!='info']
+                log(f'{len(en)} cues | {len(actionable)} for review | {len(flags)-len(actionable)} informational')
+                if actionable:log('Review IDs | '+', '.join(str(f['id']) for f in actionable))
                 published=cp.publish(out,srt(en),log)
+                if profile==pf.ULTIMATE:
+                    saved_path=out if published is True else published
+                    sentence_layout.verify(parse(saved_path),en,protected)
+                    log(f'Post-export continuity verified | {len(en)} cues | {len(protected)} protected captions')
                 if export and flags and not review.exists():
                     try:cp.publish(review,json.dumps(flags,ensure_ascii=False,indent=2),log)
                     except OSError as exc:log(f'Could not save optional review | {exc}')
@@ -853,8 +1010,8 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
 def main():
     import tkinter as tk
     from tkinter import ttk,filedialog,messagebox
-    root=tk.Tk();root.title('SubForge 1.8.9  |  EvelK')
-    prefs=Path(os.environ['LOCALAPPDATA'])/'EvelK'/'subtitles16.json'
+    root=tk.Tk();root.title('SubForge 1.8.22  |  EvelK')
+    prefs=Path(os.environ['LOCALAPPDATA'])/'EvelK'/'subtitles1814.json'
     prefs.parent.mkdir(parents=True,exist_ok=True)
     from branding import window_logo
     root.configure(bg='#12293b')
@@ -876,14 +1033,28 @@ def main():
     outputrow=ttk.Frame(f);outputrow.pack(fill='x',pady=(8,0))
     ttk.Label(outputrow,text='Translation output').pack(side='left')
     ttk.Combobox(outputrow,textvariable=mode,values=outputs,state='readonly',width=23).pack(side='right')
-    profile=tk.StringVar(value=pf.MAXIMUM)
+    profile=tk.StringVar(value=pf.ENHANCED)
+    selected=tk.StringVar(value=presets.LABELS[profile.get()])
     profilebar=ttk.Frame(f);profilebar.pack(fill='x',pady=(6,0))
     ttk.Label(profilebar,text='Processing profile').pack(side='left')
-    picker=ttk.Combobox(profilebar,textvariable=profile,values=pf.PROFILES,state='readonly',width=23)
+    picker=ttk.Combobox(profilebar,textvariable=selected,values=tuple(presets.BY_LABEL),state='readonly',width=23)
     picker.pack(side='right')
     hint=tk.StringVar()
     ttk.Label(f,textvariable=hint,foreground='#006D68').pack(anchor='w',pady=(4,0))
-    tabs=ttk.Notebook(f);tabs.pack(pady=7,fill='x')
+    detail=tk.StringVar()
+    ttk.Label(f,textvariable=detail,wraplength=435).pack(anchor='w',pady=(3,5))
+    advanced_open=False
+    def toggle_advanced():
+        nonlocal advanced_open
+        advanced_open=not advanced_open
+        if advanced_open:
+            tabs.pack(before=runbar,fill='x',pady=6)
+        else:
+            tabs.pack_forget()
+        toggle.configure(text='Hide advanced settings' if advanced_open else 'Show advanced settings')
+    toggle=ttk.Button(f,text='Show advanced settings',command=toggle_advanced)
+    toggle.pack(fill='x')
+    tabs=ttk.Notebook(f)
     setup,detect,quality,media,hard,storage=[ttk.Frame(tabs,padding=12) for _ in range(6)]
     for tab,name in zip((setup,detect,quality,media,hard,storage),('Preview & input','Speech','Quality','Embedding','Hardcode','Cache')):tabs.add(tab,text=name)
     mode.trace_add('write',lambda *_:tabs.select({outputs[1]:media,outputs[2]:hard}.get(mode.get(),setup)))
@@ -896,9 +1067,9 @@ def main():
         ttk.Checkbutton(parent,text=label,variable=var).pack(anchor='w',pady=3);return var
     offset=field(setup,'Start  •  minutes, mm:ss or hh:mm:ss','0')
     minutes=field(setup,'Duration  •  same formats, 0 = to end','0')
-    presets=ttk.Frame(setup);presets.pack(fill='x',pady=(0,6))
+    range_buttons=ttk.Frame(setup);range_buttons.pack(fill='x',pady=(0,6))
     for label,a,b in [('11:00 – 13:00','11:00','2:00'),('75 – 93 min','1:15:00','18:00'),('Full movie','0','0')]:
-        ttk.Button(presets,text=label,command=lambda a=a,b=b:(offset.set(a),minutes.set(b))).pack(side='left',fill='x',expand=True)
+        ttk.Button(range_buttons,text=label,command=lambda a=a,b=b:(offset.set(a),minutes.set(b))).pack(side='left',fill='x',expand=True)
     track=field(setup,'Japanese audio track (MP4 only)','1')
     ttk.Label(setup,text='Speech model (MP4 only)').pack(anchor='w')
     model=ttk.Combobox(setup,state='readonly',values=['Whisper Large-v3','Kotoba-Whisper v2.0 (Japanese)'])
@@ -910,10 +1081,6 @@ def main():
         dual=profile.get() in pf.DUAL
         model.configure(state='disabled' if dual else 'readonly')
         targeted.configure(state='normal' if dual else 'disabled')
-        hint.set({pf.STANDARD:'Original v1.6.3 workflow with one speech model.',
-                  pf.ENHANCED:'One model, normalized audio and extra quiet speech checks.',
-                  pf.ULTIMATE:'Dual recognition, optional AI denoising and scene-aware translation.',
-                  pf.MAXIMUM:'Large-v3 word timing + isolated Kotoba with offset checks.'}.get(profile.get(),'Choose a profile.'))
     profile.trace_add('write',refresh_profile)
     refresh_profile()
     level=tk.IntVar(value=70)
@@ -927,7 +1094,11 @@ def main():
     ai=tk.BooleanVar(value=False)
     ai_box=ttk.Checkbutton(detect,text='AI denoising in gaps (Ultimate only)',variable=ai)
     ai_box.pack(anchor='w',pady=3)
+    deep=tk.BooleanVar(value=False)
+    deep_box=ttk.Checkbutton(detect,text='Whisper recovery • extra gap pass (Ultimate)',variable=deep)
+    deep_box.pack(anchor='w')
     def refresh_whisper(*_):
+        deep_box.configure(state='normal' if profile.get()==pf.ULTIMATE and recovery.get() else 'disabled')
         enabled=profile.get() in pf.DUAL and recovery.get()
         ai_box.configure(state='normal' if enabled and profile.get()==pf.ULTIMATE else 'disabled')
         whisper_box.configure(state='normal' if enabled else 'disabled')
@@ -938,21 +1109,49 @@ def main():
     ttk.Label(detect,text='Diagnostic comparison (MP4 only, Japanese reports)').pack(anchor='w')
     comparison=ttk.Combobox(detect,state='readonly',values=['Off — use settings above','Silero + recovery vs bypass only','Large-v3 vs Kotoba (both must be installed)'])
     comparison.current(0);comparison.pack(fill='x')
-    ttk.Label(detect,text='Diagnostics use Standard and the selected speech model.').pack(anchor='w')
+    ttk.Label(detect,text='Diagnostics use Fast and the selected speech model.').pack(anchor='w')
     def breakfast():
         offset.set('11:00');minutes.set('2:00');model.current(0)
-        level.set(70);gap.set('20');comparison.current(1);tabs.select(detect)
+        level.set(70);gap.set('20');comparison.current(1);summary();tabs.select(detect)
     ttk.Button(setup,text='Compare detection at 11:00 – 13:00',command=breakfast).pack(fill='x')
     save_ja=option(setup,'Save Japanese SRT beside the movie')
+    translation=ttk.Frame(tabs,padding=12)
+    tabs.insert(2,translation,text='Translation')
+    translator=tk.StringVar(value=safe.SMALL)
+    ttk.Label(translation,text='Primary translator and final judge • installed Ollama tag').pack(anchor='w')
+    model_list=ttk.Combobox(translation,textvariable=translator,postcommand=lambda:list_models())
+    model_list.pack(fill='x',pady=(2,8))
     dual_review=tk.BooleanVar(value=False)
-    dual_box=ttk.Checkbutton(quality,text='Dual review: Qwen 14B + Gemma 12B (Ultimate only)',variable=dual_review)
+    dual_box=ttk.Checkbutton(translation,text='Dual review (Maximum / Ultimate)',variable=dual_review)
     dual_box.pack(anchor='w',pady=3)
+    reviewer=tk.StringVar(value=opinion.REVIEWER)
+    ttk.Label(translation,text='Secondary reviewer • choose a different model').pack(anchor='w')
+    secondary_box=ttk.Combobox(translation,textvariable=reviewer,postcommand=lambda:list_models())
+    secondary_box.pack(fill='x')
+    extra=ttk.Frame(tabs,padding=12)
+    ttk.Label(extra,text='Ultimate Accuracy • MP4 speech recovery').pack(anchor='w')
+    timing_support=option(extra,'Confirm word timing across three matching readings',True)
+    short_whispers=option(extra,'Short phrases during Whisper recovery',True)
+    whisper_review=option(extra,'Save unconfirmed speech separately in reports',True)
+    retry_audio=option(extra,'Recheck unresolved translations against MP4 audio',True)
+    deeper=tk.BooleanVar(value=False)
+    retry_box=ttk.Checkbutton(extra,text='Recheck unconfirmed speech twice (extra processing)',variable=deeper)
+    retry_box.pack(anchor='w',pady=3)
+    def refresh_retry(*_):
+        retry_box.configure(state='normal' if profile.get()==pf.ULTIMATE and deep.get() and recovery.get() else 'disabled')
+    for choice in (profile,recovery,deep):choice.trace_add('write',refresh_retry)
+    refresh_retry()
+    ttk.Separator(extra).pack(fill='x',pady=6)
+    ttk.Label(extra,text='Ultimate translation • MP4 and Japanese SRT').pack(anchor='w')
+    reconcile=option(extra,'Reconcile variant spellings in repeated names',True)
+    check_text=option(extra,'Retry placeholders and untranslated Japanese',True)
+    ttk.Label(extra,text='Compare uses its own options. For a speech test, enable\nWhisper recovery and Rescan long gaps on Speech.').pack(anchor='w')
     target_audio=tk.BooleanVar(value=False)
     audio_box=ttk.Checkbutton(quality,text='Recheck suspicious audio (Ultimate MP4, even with cache)',variable=target_audio)
     audio_box.pack(anchor='w')
     def refresh_dual(*_):
         audio_box.configure(state='normal' if profile.get()==pf.ULTIMATE else 'disabled')
-        dual_box.configure(state='normal' if profile.get()==pf.ULTIMATE else 'disabled')
+        dual_box.configure(state='normal' if profile.get() in pf.DUAL else 'disabled')
     profile.trace_add('write',refresh_dual)
     refresh_dual()
     second=option(quality,'Recheck uncertain and fast lines',True)
@@ -1078,8 +1277,8 @@ def main():
     cache_on=option(storage,'Keep Japanese transcripts locally for reuse',True)
     ttk.Button(storage,text='Manage cached transcripts',command=lambda:lc.manage(root)).pack(fill='x',pady=6)
     ttk.Label(storage,text='Next run only').pack(anchor='w')
-    actions=['Normal / resume','New translation using cached speech','Force fresh speech and translation']
-    action=ttk.Combobox(storage,state='readonly',values=actions,width=43)
+    cache_actions=['Normal / resume','New translation using cached speech','Force fresh speech and translation']
+    action=ttk.Combobox(storage,state='readonly',values=cache_actions,width=43)
     action.current(0)
     action.pack(fill='x',pady=5)
     ttk.Label(storage,text='New runs use separate output names. A cache miss runs speech.\nA matching full transcript can supply a preview.').pack(anchor='w')
@@ -1096,42 +1295,99 @@ def main():
             messagebox.showinfo('Preview saved',str(dest))
         except (ValueError,OSError,IndexError) as exc:messagebox.showerror('Preview unavailable',str(exc))
     ttk.Button(storage,text='Extract exact preview from English SRT',command=exact_preview).pack(fill='x',pady=4)
-    translator=field(storage,'Installed local Ollama model (exact tag)','qwen3:14b')
-    def choose_primary(*_):
-        if dual_review.get() and profile.get()==pf.ULTIMATE:translator.set(opinion.PRIMARY)
-    dual_review.trace_add('write',choose_primary)
-    profile.trace_add('write',choose_primary)
-    ttk.Label(storage,text='Default: qwen3:14b. Other local models must support JSON output.').pack(anchor='w')
-    fields=dict(show_batch=show_batch,target_audio=target_audio,dual_review=dual_review,ai=ai,cache_on=cache_on,translator=translator,profile=profile,adaptive=adaptive,mkv=mkv,save_ja=save_ja,recheck=recheck,auto=auto,adjust=adjust,open=openfolder,offset=offset,duration=minutes,track=track,level=level,bypass=bypass,
+    import model_compare
+    tabs.add(extra,text='Recovery')
+    compare_tab=model_compare.panel(tabs)
+    def list_models():
+        try:
+            import preflight
+            choices=sorted(t for t in preflight.tags() if 'cloud' not in t.lower())
+            model_list.configure(values=choices)
+            secondary_box.configure(values=choices)
+        except Exception as exc:print('Model refresh failed | '+str(exc))
+    ttk.Button(translation,text='Refresh installed models',command=list_models).pack(fill='x',pady=4)
+    fallback=option(translation,'Fall back from Qwen4 35B to local Qwen3 14B',True)
+    ttk.Label(translation,text='Choose a profile above to restore its defaults.\nCompare uses separate settings.').pack(anchor='w')
+    status_text=tk.StringVar()
+    def model_status(*_):
+        active=profile.get() in pf.DUAL and dual_review.get()
+        secondary_box.configure(state='normal' if active else 'disabled')
+        status_text.set('Japanese only • translation disabled on Speech' if only.get() else
+                        'Choose two different models.' if active and translator.get().strip()==reviewer.get().strip() else
+                        'Unresolved MP4 audio retry '+('on' if retry_audio.get() else 'off') if profile.get()==pf.ULTIMATE else
+                        'Dual review '+('on' if active else 'off'))
+    for choice in (dual_review,translator,reviewer,profile,only,retry_audio):choice.trace_add('write',model_status)
+    model_status()
+    ttk.Label(translation,textvariable=status_text,foreground='#006D68').pack(anchor='w',pady=4)
+    fields=dict(deeper=deeper,fallback=fallback,reviewer=reviewer,timing_support=timing_support,short_whispers=short_whispers,whisper_review=whisper_review,retry_audio=retry_audio,reconcile=reconcile,check_text=check_text,deep=deep,show_batch=show_batch,target_audio=target_audio,dual_review=dual_review,ai=ai,cache_on=cache_on,translator=translator,profile=profile,adaptive=adaptive,mkv=mkv,save_ja=save_ja,recheck=recheck,auto=auto,adjust=adjust,open=openfolder,offset=offset,duration=minutes,track=track,level=level,bypass=bypass,
         recover=recovery,whisper=whisper,gap=gap,only=only,second=second,dialogue=dialogue,export=export,
         audio_limit=audio_limit,quiet_scan_on=quiet_scan_on,output=mode,**stylevars,japanese=japanese,default=default)
     defaults={k:v.get() for k,v in fields.items()}
-    def restore(values):
-        if not isinstance(values,dict):return
-        for key,v in fields.items():
-            item=values.get(key,defaults[key])
-            v.set(item if type(item)==type(defaults[key]) else defaults[key])
-        if profile.get() not in pf.PROFILES:profile.set(pf.MAXIMUM)
-        choose_primary()
-        model.current(1 if values.get('kotoba') else 0)
-        comparison.current(0)
-    def persist():
-        if comparison.current():return
+    updating=False
+    def summary(*_):
+        if updating:return
+        p=profile.get()
         try:
-            data={k:v.get() for k,v in fields.items()}
-            data['kotoba']=bool(model.current())
+            custom=presets.custom({k:fields[k].get() for k in presets.options(p)} | {'profile':p},bool(model.current()))
+        except (ValueError,tk.TclError):
+            custom=True
+        selected.set('Custom' if custom else presets.LABELS[p])
+        base=presets.LABELS[p]+'  •  ' if custom else ''
+        names=translator.get().strip()
+        if p in pf.DUAL and dual_review.get():names+=' + '+reviewer.get().strip()
+        hint.set(base+('Diagnostic comparison' if comparison.current() else 'Japanese transcript only' if only.get() else names))
+        tags=['Preview '+offset.get()+' / '+minutes.get() if offset.get() not in ('0','') or minutes.get() not in ('0','') else 'Full movie']
+        if save_ja.get() and not only.get():tags.append('Save Japanese SRT')
+        if action.current()>0:tags.append(cache_actions[action.current()])
+        if p==pf.ULTIMATE and not only.get():tags.append('Audio retry '+('on' if retry_audio.get() else 'off'))
+        detail.set('  •  '.join(tags))
+    def apply_profile(*_):
+        nonlocal updating
+        if updating:return
+        p=presets.BY_LABEL.get(selected.get())
+        if p is None:return
+        updating=True
+        try:
+            profile.set(p)
+            for k,value in presets.options(p).items():fields[k].set(value)
+            model.current(0)
+        finally:updating=False
+        summary()
+    picker.bind('<<ComboboxSelected>>',apply_profile)
+    for k in (*presets.options(pf.ULTIMATE),'offset','duration','only','save_ja'):
+        fields[k].trace_add('write',summary)
+    for control in (action,comparison,model):control.bind('<<ComboboxSelected>>',summary)
+    def restore(values):
+        nonlocal updating
+        if not isinstance(values,dict):values={}
+        p=values.get('profile')
+        if p not in pf.PROFILES:p=pf.ENHANCED
+        updating=True
+        try:
+            base=presets.options(p)
+            for key,v in fields.items():
+                item=values.get(key,defaults[key])
+                if key in presets.TEMPORARY:item=defaults[key]
+                if key in base and not values.get('custom'):item=base[key]
+                if key=='profile':item=p
+                v.set(item if type(item)==type(defaults[key]) else defaults[key])
+            model.current(1 if values.get('custom') and values.get('kotoba') and p not in pf.DUAL else 0)
+            comparison.current(0)
+            action.current(0)
+        finally:updating=False
+        summary()
+    def persist():
+        try:
+            data=presets.snapshot({k:v.get() for k,v in fields.items()},bool(model.current()))
+            data['custom']=presets.custom(data,data['kotoba'])
             tmp=prefs.with_suffix('.tmp')
             tmp.write_text(json.dumps(data,ensure_ascii=False,indent=2),encoding='utf8')
             tmp.replace(prefs)
         except OSError as exc:messagebox.showwarning('Could not save preferences',str(exc))
-    old=prefs.with_name('subtitles15.json')
-    if not old.exists():old=prefs.with_name('subtitles14.json')
+    old=next((prefs.with_name('subtitles'+v+'.json') for v in ('1813','1812','1811','16','15','14')
+              if prefs.with_name('subtitles'+v+'.json').exists()),prefs)
     try:
         saved=json.loads((prefs if prefs.exists() else old).read_text(encoding='utf8'))
-        if not prefs.exists() and isinstance(saved,dict):
-            for k in ('offset','duration','only','embed'):saved.pop(k,None)
-        if isinstance(saved,dict) and 'dual_review' not in saved:
-            saved['ai']=False
         restore(saved)
     except (OSError,ValueError,tk.TclError):restore({})
     ttk.Button(quality,text='Reset all settings',command=lambda:restore({})).pack(fill='x',pady=6)
@@ -1197,6 +1453,9 @@ def main():
     ttk.Button(media,text='Check embedded tracks',command=inspect_file).pack(fill='x',pady=4)
     ttk.Button(media,text='Copy embedded MP4 tracks to MKV',command=convert).pack(fill='x')
     def start(check=False):
+        if advanced_open and tabs.select()==str(compare_tab):
+            messagebox.showinfo('Compare','Choose the files and models on Compare, then use Run comparison inside that tab.')
+            return
         if not check and lc.queuefile().is_file() and not comparison.current():
             if not messagebox.askyesno('Replace saved batch list?', 'Starting a new job replaces the unfinished file list. Individual translation checkpoints are kept. Continue?'):return
         try:
@@ -1210,27 +1469,40 @@ def main():
                           recover=recovery.get(),gap=int(gap.get()),only=only.get(),compare=comparison.current())
             if not comparison.current():
                 settings['profile']=profile.get()
+                if selected.get()=='Custom':settings['custom_profile']=True
                 settings['cache']=cache_on.get()
                 if translator.get().strip()!='qwen3:14b':settings['translation_model']=translator.get().strip()
                 if action.current()>0:
                     settings['run_id']=time.time_ns()
                     settings['fresh']=action.current()==2
+                if translator.get().strip()==safe.LARGE:settings['fallback']=fallback.get()
+                if profile.get() in pf.DUAL:
+                    settings['dual']=dual_review.get() and not only.get()
+                    if settings['dual']:
+                        settings['reviewer']=reviewer.get().strip()
+                        if not settings['reviewer'] or settings['reviewer']==translator.get().strip():
+                            raise ValueError('Choose different primary and reviewer models on Translation.')
                 if profile.get()==pf.ULTIMATE:
+                    if deep.get() and recovery.get() and any(p.suffix.lower()=='.mp4' for p in paths):
+                        settings['deep_whisper']=True
                     settings['ai']=ai.get() and recovery.get()
                     settings['target_audio']=target_audio.get() and not only.get()
                     settings['audio_limit']=int(audio_limit.get())
                     if settings['audio_limit']<0:raise ValueError('Use 0 for unlimited or a positive number.')
                     settings['quiet_scan']=quiet_scan_on.get() and not only.get()
-                    settings['dual']=dual_review.get() and not only.get()
-                    if settings['dual'] and translator.get().strip()!=opinion.PRIMARY:
-                        raise ValueError('Set the Cache tab model to qwen3:14b for dual review.')
+                    if settings.get('deep_whisper'):
+                        settings.update(timing_support=timing_support.get(),short_whispers=short_whispers.get(),
+                                        whisper_review=whisper_review.get(),retry_unconfirmed=deeper.get())
+                    if not only.get():
+                        settings.update(reconcile=reconcile.get(),check_text=check_text.get(),
+                                        retry_audio=retry_audio.get() and any(p.suffix.lower()=='.mp4' for p in paths))
                 if profile.get() in pf.DUAL:
                     settings['adaptive']=adaptive.get()
                     settings['whisper']=recovery.get() and whisper.get()
             if not 3<=settings['gap']<=600:raise ValueError('Minimum gap must be 3 to 600 seconds.')
             if (settings['only'] or settings['compare']) and any(p.suffix.lower()!='.mp4' for p in paths):
                 raise ValueError('For SRT input, turn off Japanese-only and diagnostic comparison under Speech.')
-            if not translator.get().strip():raise ValueError('Enter the installed model tag, for example qwen3:14b.')
+            if not only.get() and not comparison.current() and not translator.get().strip():raise ValueError('Enter the installed model tag, for example qwen3:14b.')
             index=int(track.get())
             if not 1<=index<=99 or not paths:raise ValueError('Choose input files and an audio track from 1 to 99.')
             opts=[seconds,settings,index-1,export.get(),KOTOBA if model.current() and profile.get() not in pf.DUAL else 'large-v3',dialogue.get(),second.get(),save_titles(check),mode.get()==outputs[1],japanese.get(),default.get()]
@@ -1269,7 +1541,7 @@ def main():
     runbar.pack(fill='x',pady=12)
     ttk.Button(runbar,text='Check setup',command=lambda:start(True)).pack(side='left',fill='x',expand=True)
     ttk.Button(runbar,text='Run locally',command=start).pack(side='left',fill='x',expand=True,padx=(6,0))
-    ttk.Button(f,text='Apply reviewed edits to an English SRT',command=edits).pack(fill='x')
+    ttk.Button(storage,text='Apply reviewed edits to an English SRT',command=edits).pack(fill='x')
     folder=Path(os.environ['LOCALAPPDATA'])/'EvelK'/'SubtitleReports'
     folder.mkdir(parents=True,exist_ok=True)
     ttk.Button(f,text='Open local reports',command=lambda:os.startfile(str(folder))).pack(fill='x',pady=5)
@@ -1289,7 +1561,7 @@ def main():
                     dest=mux(*manual,log=log,mkv=manual_format[0])
                     if manual_open[0]:os.startfile(str(dest.parent))
                 else:
-                    log(f'SubForge 1.8.9 | Start {config[1]["start"]}s | Duration {config[0] or "to end"} | {config[1]}')
+                    log(f'SubForge 1.8.22 | Start {config[1]["start"]}s | Duration {config[0] or "to end"} | {config[1]}')
                     if not config[1].get('compare'):
                         remaining=list(paths)
                         lc.queue(remaining,config,log)

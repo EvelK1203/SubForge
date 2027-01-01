@@ -111,7 +111,7 @@ header,small{color:#abc2d4}section{display:grid;grid-template-columns:repeat(aut
 section div{padding:16px;background:#20374b;border-radius:10px}strong{font-size:24px;display:block;color:#67e8c7}
 table{width:100%;border-collapse:collapse}td,th{padding:12px 8px;text-align:left;border-bottom:1px solid #355166}
 td:nth-child(2){overflow-wrap:anywhere}small{display:block}.live{background:#174751}.bad{color:#ffb098}
-</style>""" + logo + """<header>EvelK &nbsp; / &nbsp; SubForge 1.8.9</header>"""
+</style>""" + logo + """<header>EvelK &nbsp; / &nbsp; SubForge 1.8.22</header>"""
     text+=f'<h1>Batch progress</h1><header>Updated {stamp} · Local time</header><section>{cards}</section>'
     text+='<table><thead><tr><th>#</th><th>File and stage times</th><th>Status</th><th>Cues</th><th>Time</th></tr></thead><tbody>'+''.join(lines)+'</tbody></table>'
     text+='<p>Finish estimates use completed translation jobs in this batch. Check the update time if processing stops.</p></html>'

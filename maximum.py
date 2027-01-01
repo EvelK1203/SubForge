@@ -98,7 +98,9 @@ def combine(left,right,confirm,record,counts):
         if primary and not pf.suspect(r) and not conflict:
             decision(r,'primary retained',5,False);return
         check=confirm(r)
-        if check:
+        if check and check.get('corroborated'):
+            decision(r,'word timing corroborated',5,True,kotoba=True)
+        elif check:
             best=max((check,r),key=rank)
             decision(best,'split confirmation' if check.get('split') else 'offset confirmed',4 if ag.similarity(check['text'],r['text'])>=.96 else 3,conflict=conflict,kotoba=True)
         elif not primary and ag.standalone(r) and not reject(r):
@@ -107,6 +109,7 @@ def combine(left,right,confirm,record,counts):
             decision(r,'primary for review',2,False,conflict=True)
         else:
             counts['unconfirmed']+=1
+            record('review candidate',*pf.interval(r),dict(r,reason='insufficient confirmation'))
             record('unconfirmed',*pf.interval(r),r['text'])
     for r in left:
         primary=r.get('engine')=='primary'
@@ -207,6 +210,10 @@ def secondary(audio,offset,load,settings,record,log,left,counts):
             cache[x,y]=list(scan(audio,offset,kotoba,'offset',[(x,y)],record,counts,0,True))
         if r['engine'] in ('enhanced','AI'):
             return wr.support(r,cache[x,y])
+        if settings.get('timing_support'):
+            from evidence import corroborated
+            if corroborated(r,right,cache[x,y]):
+                return dict(r,corroborated=True)
         return confirmation(r,cache[x,y],record)
     result=combine(left,right,confirm,record,counts)
     enabled=settings['recover'] and settings.get('whisper',True)

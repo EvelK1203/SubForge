@@ -1,4 +1,4 @@
-SubForge 1.8.9 for Windows x64
+SubForge 1.8.22 for Windows x64
 Japanese-to-English subtitles by EvelK
 
 Start here
@@ -11,12 +11,12 @@ https://github.com/EvelK1203/SubForge/archive/refs/heads/main.zip
 2. For a Japanese MP4, install and start Ollama for Windows.
    https://ollama.com/download/windows
 3. Run Prepare Models.cmd and wait for Local models ready.
-   Run Prepare Kotoba.cmd for the default Maximum Accuracy profile.
+   Balanced is the default. See docs/USER-GUIDE.md for accuracy profiles.
    The launchers can offer to install Python 3.11 x64 if needed.
-4. Run Start.cmd. Choose a movie and a short passage with dialogue.
+4. Run Start.cmd. Choose a movie and a profile. Use Show advanced settings for previews.
    Select External SRT, then Check setup. Resolve any errors.
 5. Choose Run locally and confirm the preview. Keep the console open.
-   Select Full movie before processing a complete movie or batch.
+   A new session starts at Full movie. Saved unfinished queues retain their range.
 
 Already have Japanese subtitles? You can skip the speech models.
 Start Ollama, run ollama pull qwen3:14b in Command Prompt, then use

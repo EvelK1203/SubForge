@@ -3,9 +3,21 @@ import os, sys, json, tempfile, subprocess
 from pathlib import Path
 from collections import Counter
 import maximum, profiles as pf
+import speech_consensus as sc
+
+def optional_recovery(rows,readings,voice,raw,offset,model,record,log):
+    try:
+        return sc.recover(rows,readings,voice,raw,offset,model,record,log)
+    except Exception as exc:
+        reason=f'{type(exc).__name__} | {exc}'
+        record('consensus fallback',offset,offset+len(raw)//16,dict(reason=reason,retained=len(rows)))
+        log(f'WARNING | Final gap checks incomplete | kept {len(rows)} cues | '+reason)
+        return rows
 
 def worker(folder,stage,device,timing):
     import numpy as np
+    import isolation
+    isolation.disable_telemetry()
     # The launcher already sets PATH to the installed CUDA libraries.
     if os.name=='nt':
         import ctypes
@@ -24,7 +36,35 @@ def worker(folder,stage,device,timing):
             use_words=timing=='word'
             def transcribe(self,*a,**kw):return backend.transcribe(*a,**kw)
         return Speech()
-    if stage=='primary':
+    if stage=='whisper':
+        import deep_whisper, imageio_ffmpeg
+        from subtitles import decode
+        from isolation import Denoise
+        rows=json.loads((folder/'secondary.json').read_text(encoding='utf8'))
+        movie,track,seconds=settings['raw_input']
+        raw=decode(imageio_ffmpeg.get_ffmpeg_exe(),Path(movie),track,seconds,settings['start'])
+        filt=Denoise() if settings.get('ai') else deep_whisper.enhance
+        model=load('large-v3')
+        retry=settings.get('retry_unconfirmed')
+        pool=json.loads((folder/'candidates.json').read_text(encoding='utf8')) if retry else []
+        combine=retry and settings.get('profile')==pf.ULTIMATE
+        readings,voice=json.loads((folder/'readings.json').read_text(encoding='utf8')) if combine else ([],[])
+        def track_event(event,a,b,detail=None):
+            if combine:sc.collect(readings,event,a,b,detail)
+            if retry and event in ('whisper unsupported','whisper review only'):pool.append(detail)
+            record(event,a,b,detail)
+        data=deep_whisper.scan(rows,raw,offset,settings['gap'],model,track_event,log,filt,settings.get('short_whispers',False))
+        if retry:
+            data=deep_whisper.recheck_unconfirmed(data,pool,raw,offset,model,track_event,log)
+            if combine:
+                data=optional_recovery(data,readings,voice,raw,offset,model,record,log)
+                try:
+                    import dialogue_recovery
+                    data=dialogue_recovery.run(data,readings,voice,raw,offset,model,record,log,not seconds)
+                except Exception as exc:
+                    record('dialogue fallback',offset,offset+len(raw)//16,dict(reason=str(exc),retained=len(data)))
+                    log(f'WARNING | Additional dialogue checks incomplete | kept {len(data)} cues | {exc}')
+    elif stage=='primary':
         data=maximum.primary(audio,offset,load,settings,record,log)
     else:
         left,stats=json.loads((folder/'primary.json').read_text(encoding='utf8'))
@@ -84,9 +124,25 @@ def recognize(audio,offset,device,settings,record,log,primary_key=None):
         folder=Path(scratch)
         np.save(folder/'audio.npy',audio,allow_pickle=False)
         (folder/'job.json').write_text(json.dumps([offset,settings]),encoding='utf8')
+        candidates=[]
+        combine=settings.get('profile')==pf.ULTIMATE and settings.get('retry_unconfirmed') and settings.get('deep_whisper')
+        readings,voice=[],[]
+        def forward(event,a,b,detail=None):
+            if settings.get('profile')==pf.ULTIMATE and stage_name[0]!='whisper':
+                if event=='Silero detected':voice.append((a,b))
+                sc.collect(readings,event,a,b,detail)
+            if event=='review candidate' and settings.get('retry_unconfirmed'):candidates.append(detail)
+            record(event,a,b,detail)
+        stage_name=[None]
         def attempt(stage,dev,timing):
+            stage_name[0]=stage
+            checkpoint=len(readings),len(voice),len(candidates)
             record('worker start',offset,offset+len(audio)//16,dict(stage=stage,device=dev,timing=timing))
-            ok=run(folder,stage,dev,timing,record,log)
+            ok=run(folder,stage,dev,timing,forward,log)
+            if not ok:
+                del readings[checkpoint[0]:]
+                del voice[checkpoint[1]:]
+                del candidates[checkpoint[2]:]
             record('worker complete' if ok else 'worker failed',offset,offset+len(audio)//16,stage)
             return ok
         import library_cache as lc
@@ -96,9 +152,16 @@ def recognize(audio,offset,device,settings,record,log,primary_key=None):
             try:
                 data=lc.primary_data(primary_key)
                 if data is not None:
+                    if settings.get('profile')==pf.ULTIMATE:
+                        if len(data)==2 and not combine:data=[*data,[],[]]
+                        if len(data)!=4:raise ValueError('Cached primary missing evidence')
+                        readings.extend(data[2])
+                        voice.extend(data[3])
+                        data=data[:2]
+                        record('cached evidence',offset,offset+len(audio)//16,dict(readings=readings,voice=voice))
                     target.write_text(json.dumps(data),encoding='utf8')
                     log('Large-v3 cache hit | running secondary checks')
-                    record('primary cache hit',offset,offset+len(audio)//16,len(doc['data'][0]))
+                    record('primary cache hit',offset,offset+len(audio)//16,len(data[0]))
             except (OSError,ValueError,KeyError,TypeError):pass
         reused=target.exists()
         if not reused and not attempt('primary',device,'word'):
@@ -108,20 +171,31 @@ def recognize(audio,offset,device,settings,record,log,primary_key=None):
         if primary_key and not reused:
             try:
                 data=json.loads(target.read_text(encoding='utf8'))
+                if settings.get('profile')==pf.ULTIMATE:data.extend([readings,voice])
                 lc.write(lc.entry(primary_key),dict(key=primary_key,data=data,checksum=qc.signature([primary_key,data])))
             except OSError as e:log('Primary cache write skipped | '+str(e))
+        def finish():
+            stage='secondary'
+            if settings.get('deep_whisper'):
+                stage='whisper'
+                if combine:
+                    (folder/'readings.json').write_text(json.dumps([readings,voice]),encoding='utf8')
+                if settings.get('retry_unconfirmed'):
+                    (folder/'candidates.json').write_text(json.dumps(candidates),encoding='utf8')
+                if not attempt(stage,device,'word') and not (device!='cpu' and attempt(stage,'cpu','word')):
+                    raise RuntimeError('Whisper recovery failed. Retry with Whisper recovery disabled.')
+            return json.loads((folder/(stage+'.json')).read_text(encoding='utf8'))
         if attempt('secondary',device,'segment'):
-            return json.loads((folder/'secondary.json').read_text(encoding='utf8'))
+            return finish()
         if device!='cpu':
             log('Retrying Kotoba on CPU. Large-v3 results retained.')
             if attempt('secondary','cpu','segment'):
-                return json.loads((folder/'secondary.json').read_text(encoding='utf8'))
+                return finish()
+        if settings.get('deep_whisper'):raise RuntimeError('Secondary recognition failed before whisper recovery.')
         if settings.get('ai'):
             raise RuntimeError('Ultimate secondary pass failed. Primary progress retained when caching is enabled. Retry with AI denoising off.')
         left,_=json.loads((folder/'primary.json').read_text(encoding='utf8'))
         return fallback(left,record,log)
 
 if __name__=='__main__':
-    import isolation
-    isolation.disable_telemetry()
     worker(Path(sys.argv[1]),*sys.argv[2:])

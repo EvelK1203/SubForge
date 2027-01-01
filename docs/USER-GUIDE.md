@@ -2,10 +2,11 @@
 
 # SubForge user guide
 
-**SubForge 1.8.9 · Windows x64**  
+**SubForge 1.8.22 · Windows x64**
+
 [Installation](INSTALL.md) · [Roadmap](ROADMAP.md) · [Project home](../README.md)
 
-[Quick workflows](#quick-workflows) · [Main window](#main-window) · [Profiles](#profiles) · [Preview & input](#preview--input) · [Speech](#speech) · [Quality](#quality) · [Embedding](#embedding) · [Hardcode](#hardcode) · [Cache](#cache) · [Advanced](#advanced) · [Review edits](#review-edits) · [Files and recovery](#files-and-recovery) · [Classic](#classic)
+[Quick workflows](#quick-workflows) · [Main window](#main-window) · [Profiles](#profiles) · [Preview & input](#preview--input) · [Speech](#speech) · [Translation](#translation) · [Quality](#quality) · [Embedding](#embedding) · [Hardcode](#hardcode) · [Cache](#cache) · [Recovery](#recovery) · [Compare](#compare) · [Advanced](#advanced) · [Review edits](#review-edits) · [Files and recovery](#files-and-recovery) · [Classic](#classic)
 
 A **cue** is one timed caption. The main workflow recognizes Japanese from an MP4, cleans the transcript, translates it locally, checks the results and writes English subtitles. A Japanese SRT starts at the text stage. An existing English SRT goes directly to an export or editing tool.
 
@@ -28,7 +29,7 @@ These are suggested starting points. Only the factory defaults in the reference 
 
 | Goal | Starting point | What to watch |
 |---|---|---|
-| Economical first pass | Enhanced, Large-v3, sensitivity 70, gap 20, cache on | Avoids the second recognizer. Review a quiet scene. |
+| Economical first pass | Balanced, Large-v3, sensitivity 65, gap 25, cache on | Avoids the second recognizer. Review a quiet scene. |
 | Overnight batch | Maximum Accuracy, recovery on, limit Kotoba off, dashboard on | Transcription may run across the whole queue before the first English file appears. |
 | Difficult audio | Ultimate Accuracy, enhanced recovery on. Test AI denoising or quiet scanning separately | Compare the same passage before enabling every extra pass. More detected lines can include false positives. |
 | Improve English only | Cache → New translation using cached speech, or open the original Japanese SRT | Keep speech settings unchanged for a cache hit. Switch off optional audio checks if you want no re-listening. |
@@ -36,23 +37,24 @@ These are suggested starting points. Only the factory defaults in the reference 
 
 ### Existing Japanese or English subtitles
 
-- **Japanese SRT to English** — Choose the Japanese SRT at the top. Use External SRT. Disable Japanese-only and diagnostics. Choose the translator on Cache. Run locally. Audio track, Silero and the speech model do not process an SRT. A matching speech report can still supply confidence information.
+- **Japanese SRT to English** — Choose the Japanese SRT at the top. Use External SRT. Disable Japanese-only and diagnostics. Choose the translator on Translation. Run locally. Audio track, Silero and the speech model do not process an SRT. A matching speech report can still supply confidence information.
 - **English SRT to selectable video** — Use Embedding → Embed existing SRT files now. Pick the movie and the full English SRT. No translation runs.
 - **English SRT to permanent captions** — Use Hardcode → Preview existing subtitles first. Relaunch, verify settings and select Burn full movie.
-- **Text format** — Use UTF-8 SRT, optionally with a byte-order mark. Each block needs a numeric ID, a time line such as `00:00:05,000 --> 00:00:07,500`, and text. Separate blocks by blank lines. End must follow start. Keep cues chronological and free of overlaps.
+- **Text format** — Use UTF-8 SRT, optionally with a byte-order mark. Each block needs a numeric ID, a time line such as `00:00:05,000 --> 00:00:07,500`, and text. Separate blocks by blank lines. End must follow start. Ultimate normalizes overlapping Japanese input automatically. Other profiles require chronological cues without overlaps. See the [context guide](TEST-1.8.20.md).
 
 ## Main window
 
-Defaults below assume a clean installation. Normal launches restore saved values, including preview times. Opening a settings tab does not change the output mode.
+Defaults below assume a clean installation. Normal launches restore output preferences and the saved profile. Preview, Japanese-only, diagnostic and next-run cache options reset. Resumed queues keep their saved configuration. Opening a settings tab does not change the output mode.
 
 | Control | Behaviour |
 |---|---|
 | Choose movies or Japanese SRTs | Replaces the current selection with one or more files. The count shows how many were chosen. Duplicate paths are processed once. Dropping files onto Start.cmd also preselects them. |
-| Translation output | Automatically opens the relevant tab. Determines what Run locally does after translation. See the three choices below. |
-| Processing profile | Sets speech and translation behaviour. The line below it describes the selected profile. Disabled controls become available when the required mode is active. |
+| Translation output | Preselects the corresponding advanced tab. Determines what Run locally does after translation. See the three choices below. |
+| Show advanced settings | Expands the settings tabs. Hiding the tabs keeps the current settings active. |
+| Processing profile | Automatically applies recognition, translation, recovery, cache and review options. Changing any of those controls displays Custom. Reselect a profile to restore its settings. Output and Japanese sidecar preferences stay independent. The line below it describes the selected profile. Disabled controls become available when the required mode is active. |
 | Check setup | Checks the selected inputs, required local models, destinations and output plan. Returns to settings without starting, reserving output names or replacing the saved queue. |
 | Run locally | Opens the preflight report. Confirm the start to save normal preferences, close the setup window and start the queue in the console. A new queue can replace the unfinished file list after confirmation. Individual translation checkpoints remain. |
-| Apply reviewed edits to an English SRT | Opens two pickers for a completed English file and replacement JSON. See [Review edits](#review-edits). |
+| Cache → Apply reviewed edits to an English SRT | Opens two pickers for a completed English file and replacement JSON. See [Review edits](#review-edits). |
 | Open local reports | Opens the current Windows user's report folder in Explorer. See [Files and recovery](#files-and-recovery). |
 
 | Translation output | Result for a full MP4 |
@@ -64,6 +66,8 @@ Defaults below assume a clean installation. Normal launches restore saved values
 For Kodi, the original and the exported copy may both appear in a scanned folder. Decide which one belongs in the library after checking the result. Turning off Japanese sidecars does not suppress the English SRT.
 
 ## Check setup and launch
+
+The settings summary includes model roles, recognition options, audio retry status and the selected output. The rough batch estimate uses selected movie duration, expected recognition work, profile and translation settings or SRT cue counts. It assumes GPU processing and excludes video encoding and transfer time. Reused work, dialogue density and hardware can change results substantially.
 
 Choose at least one MP4 or Japanese SRT. **Check setup** is a dry run. **Run locally** and **Resume unfinished batch** check the actual job again before launch. The separate manual video buttons and Classic use their own checks.
 
@@ -77,11 +81,17 @@ SubForge creates, renames and removes a unique temporary probe in each output di
 
 ## Profiles
 
+Ultimate Accuracy compares speech recognition passes and rechecks likely gaps. Use [Replay Speech.cmd](TEST-1.8.18.md#replay-without-a-movie) for an offline diagnostic replay.
+
+Ultimate Accuracy with dual review automatically checks for a sentence split across adjacent captions. The translator can rewrite two to five fragments together and the reviewer can reject the entire change. The Dual report includes the original group, available proposals and decisions under `sentence_review`. See [how to compare runs](TEST-1.8.18.md#validation-with-a-previous-run).
+
+See [export checks](TEST-1.8.18.md#export-checks) for punctuation and one-word fragments. See the [profile settings table](TEST-1.8.18.md). Use Show advanced settings for all tabs below.
+
 | Profile | Recognition on an MP4 | When to use it |
 |---|---|---|
-| Standard | One selected speech model with configurable detection and gap recovery. Original 1.6.3-style workflow. | Baseline tests and single-model diagnostics. |
-| Enhanced | One selected model, normalized audio, higher detection sensitivity and additional quiet checks when recovery is enabled. | A practical first pass for a large library. |
-| **Maximum Accuracy** — default | Large-v3 word timing plus Kotoba in separate worker stages. Compares readings and checks shifted windows. Can retry failed workers on CPU. | Compare two recognizers without all Ultimate translation features. |
+| Fast | One selected speech model with configurable detection and gap recovery. Original 1.6.3-style workflow. | Baseline tests and single-model diagnostics. |
+| Balanced (default) | One selected model, normalized audio, higher detection sensitivity and additional quiet checks when recovery is enabled. | A practical first pass for a large library. |
+| **Maximum Accuracy** | Large-v3 word timing plus Kotoba in separate worker stages. Compares readings and checks shifted windows. Can retry failed workers on CPU. | Compare two recognizers without all Ultimate translation features. |
 | Ultimate Accuracy | The same two recognizers with scene-aware translation, extra consistency checks, speaker turns, subtitle layout and optional filtered listening and model review. | Hard passages and detailed review. Extra switches can significantly extend runtime. |
 
 A Japanese SRT bypasses recognition in every profile. Profile-dependent text checks still apply. A Large-v3 fallback warning means the secondary pass did not provide normal coverage. A missing Kotoba installation can stop a fresh dual-model job before recognition starts.
@@ -96,7 +106,7 @@ A Japanese SRT bypasses recognition in every profile. Profile-dependent text che
 | 75 – 93 min | Sets Start to 1:15:00 and Duration to 18:00. |
 | Full movie | Resets both time fields to zero. Check diagnostics separately. |
 | Japanese audio track (MP4 only) | **1**, range 1–99. Count only audio streams, starting at one. Use the same number for all selected MP4s. A commentary or dubbed track will change the transcript. |
-| Speech model (MP4 only) | **Whisper Large-v3** is the general model. **Kotoba-Whisper v2.0 (Japanese)** uses the prepared Japanese model. Choose one in Standard or Enhanced. Maximum and Ultimate control both automatically. |
+| Speech model (MP4 only) | **Whisper Large-v3** is the general model. **Kotoba-Whisper v2.0 (Japanese)** uses the prepared Japanese model. Choose one in Fast or Balanced. Maximum and Ultimate control both automatically. |
 | Limit Kotoba to gaps and suspect speech (Maximum / Ultimate) | **Off** checks the whole range with Kotoba. On targets questionable, repeated or recovered speech, plus transcript gaps when recovery is enabled. Reduces second-model work at the cost of less coverage elsewhere. |
 | Compare detection at 11:00 – 13:00 | Sets Large-v3, sensitivity 70, gap 20 and the two-minute interval. Selects the Silero comparison and opens Speech. Click Run locally to execute. Reset the diagnostic selector afterward. |
 | Save Japanese SRT beside the movie | **Off** keeps the working transcript local. On adds a Japanese sidecar. This setting does not change recognition accuracy. It is independent of embedding a Japanese track. |
@@ -109,17 +119,18 @@ Silero voice activity detection (VAD) chooses audio likely to contain speech. Ga
 
 | Control | Default and effect |
 |---|---|
-| Sensitivity | **70**, range 0–100. The scale labels 50 standard and 70 sensitive. Higher values can admit softer voices and more background sounds. Try 50 if a quiet scene fills with invented phrases. |
+| Sensitivity | **50 / 65 / 70 / 70** by profile, range 0–100. The scale labels 50 standard and 70 sensitive. Higher values can admit softer voices and more background sounds. Try 50 if a quiet scene fills with invented phrases. |
 | Bypass Silero VAD (send all audio to Whisper) | **Off**. On submits the selected range in chunks, including silence. Useful for isolating detection problems. It can increase processing and false positives. It does not automatically switch off recovery. |
 | Rescan long gaps without VAD | **On**. Looks again at uncaptioned intervals. Turning this off disables the filtered and AI recovery options below. The independent Advanced quiet scan has its own switch. |
-| Enhanced audio recovery (Maximum / Ultimate) | **On** when eligible. Tries filtered audio in remaining gaps and looks for supporting evidence. Requires Rescan. This is separate from the Enhanced profile. |
-| AI denoising in gaps (Ultimate only) | **Off** on a clean 1.8.9 installation. Requires Rescan and Prepare Ultimate.cmd. Applies GTCRN on CPU to remaining gaps. Can run independently of enhanced audio recovery. |
-| Gap (3–600 s) • filtered and AI recovery | **20 seconds**, integer. Lower values inspect more gaps. Standard uses the chosen threshold. Enhanced and dual-profile initial quiet passes can start at the smaller of this value and 5 seconds. Later filtered, AI and Advanced gap checks use the selected duration. |
+| Enhanced audio recovery (Maximum / Ultimate) | **On** when eligible. Tries filtered audio in remaining gaps and looks for supporting evidence. Requires Rescan. This is separate from the Balanced profile. |
+| AI denoising in gaps (Ultimate only) | **On** in Ultimate. Requires Rescan and Prepare Ultimate.cmd. Applies GTCRN on CPU to remaining gaps. Can run independently of enhanced audio recovery. |
+| Whisper recovery • extra gap pass (Ultimate) | **On** in Ultimate. Requires Rescan. Rechecks long gaps with original, compressed and filtered audio. Works during Japanese-only recognition. See [replay guide](TEST-1.8.22.md). |
+| Gap (3–600 s) • filtered and AI recovery | **30 / 25 / 20 / 20 seconds** by profile, integer. Lower values inspect more gaps. Fast uses the chosen threshold. Balanced and dual-profile initial quiet passes can start at the smaller of this value and 5 seconds. Later filtered, AI and Advanced gap checks use the selected duration. |
 | Japanese transcript only (no Ollama or embedding) | **Off**. On produces a Japanese SRT from MP4, skips English translation and video export, and does not need Ollama running. The speech models for the selected profile are still needed. |
 
 ### Diagnostic comparison
 
-All comparisons require an MP4 and use Standard recognition. They create Japanese reports under `SubtitleReports\Compare-*`. They do not create English translations. Open the comparison folder to see the two Japanese passes and a per-movie comparison text file.
+All comparisons require an MP4 and use Fast recognition. They create Japanese reports under `SubtitleReports\Compare-*`. They do not create English translations. Open the comparison folder to see the two Japanese passes and a per-movie comparison text file.
 
 | Choice | Behaviour |
 |---|---|
@@ -127,16 +138,25 @@ All comparisons require an MP4 and use Standard recognition. They create Japanes
 | Silero + recovery vs bypass only | Compares detection with recovery against all-audio recognition with recovery off. Uses the selected speech model. |
 | Large-v3 vs Kotoba (both must be installed) | Runs both models separately with the same detection settings. Listen at disagreement points before selecting a preferred workflow. |
 
+## Translation
+
+| Control | Behaviour |
+|---|---|
+| Primary translator and final judge | Select an installed local Ollama tag or type the exact tag. The initial choice is qwen3:14b. The model must support JSON. |
+| Dual review | Available with Maximum and Ultimate. A second model checks selected captions. Suspicious transcripts get a separate source check. |
+| Secondary reviewer | Select a different local tag. Both accuracy presets use gemma3:12b. |
+| Refresh installed models | Reads local Ollama tags without downloading weights. |
+| Fall back from Qwen4 35B to local Qwen3 14B | On in Ultimate. Applies to normal runs with qwen4:35b-a3b. See [replay guide](TEST-1.8.22.md). |
+
 ## Quality
 
 A text review uses the transcript and surrounding lines. Only the audio options revisit the recording. A flag is a reason to inspect a line, not a count of proven errors.
 
 | Control | Default and effect |
 |---|---|
-| Dual review: Qwen 14B + Gemma 12B (Ultimate only) | **Off**. Sets the primary to `qwen3:14b`. Qwen drafts, Gemma independently reviews selected risky cues and Qwen checks proposed changes. Both exact local tags are required. Models run in sequence. This can also review Japanese SRT translations. |
-| Recheck suspicious audio (Ultimate MP4, even with cache) | **Off**. Reopens selected MP4 passages with Large-v3, including possible speaker changes, unusual quantities and weak conflicts. Additional evidence can change the text used for translation. The saved Japanese file and base cache remain intact. |
-| Recheck uncertain and fast lines | **On**. Gives the translation model a second look at uncertain, suspicious or overly dense lines using surrounding text. This adds model calls. |
-| Review recovered speech with translation model | **On**. Reviews recovered cues using available recognition evidence. A supplied Japanese SRT must match a saved speech report for recovery-specific evidence. |
+| Recheck suspicious audio (Ultimate MP4, even with cache) | **On in Ultimate**. Reopens selected MP4 passages with Large-v3, including possible speaker changes, unusual quantities and weak conflicts. Additional evidence can change the text used for translation. The saved Japanese file and base cache remain intact. |
+| Recheck uncertain and fast lines | **On except Fast**. Gives the translation model a second look at uncertain, suspicious or overly dense lines using surrounding text. This adds model calls. |
+| Review recovered speech with translation model | **On except Fast**. Reviews recovered cues using available recognition evidence. A supplied Japanese SRT must match a saved speech report for recovery-specific evidence. |
 | Detect names and normalize spelling | **On**. Infers recurring names and applies consistent spellings. Confirmed per-input spellings take precedence. Leave the manual list empty for hands-off runs. |
 | Extend fast lines into available pauses | **On**. For dense captions, allows up to 1.2 seconds of additional display time within available space. Keeps the start, respects the time limit and leaves space before the next cue. |
 | Dialogue only (skip likely nonverbal sounds) | **Off**. Filters likely nonverbal utterances. Short genuine replies may also disappear. Compare on a sample first. |
@@ -208,7 +228,6 @@ There are three separate kinds of reuse. A **completed English SRT** can skip tr
 | Remove selected transcripts | Select one or several rows in the manager and confirm removal. Deletes only those cache entries. Movies, subtitle outputs, reports and the separate quiet-scan cache remain. |
 | Next run only | Picks one of the three behaviours below. Returns to Normal / resume on a new launch. An unfinished batch restores its own saved configuration. |
 | Extract exact preview from English SRT | Set Start and a **positive** Duration first. Select the completed English file. Writes an `.excerpt-START-DURATION.srt` next to it. Preserves wording and original timeline, clips crossing cues to the requested interval and renumbers them. |
-| Installed local Ollama model (exact tag) | **qwen3:14b**. Enter a complete tag returned by `ollama list`. It must be local and support JSON. Dual review requires Qwen as primary and Gemma as reviewer. Leave a valid tag in this field even for speech-only runs. |
 | Resume unfinished batch | Restores remaining paths and saved settings after confirmation. Use this after an interruption. Starting without files also offers resume when a saved queue exists. |
 
 | Next run only | What happens |
@@ -219,14 +238,25 @@ There are three separate kinds of reuse. A **completed English SRT** can skip tr
 
 Cache keys include the input path, size, modification time, audio track, speech settings, model and time range. A compatible full transcript can supply a preview. Moving a file or changing detection settings can cause a miss. A **Large-v3 cache hit** can still be followed by Kotoba. Optional audio rechecks can run even when the transcript was reused. A completed English output reused as-is skips those translation-stage checks.
 
+## Recovery
+
+**Recheck unresolved translations against MP4 audio** runs after translation for Ultimate MP4s. It is enabled by the Ultimate preset. **Recheck unconfirmed speech twice** is enabled by the Ultimate preset and runs during fresh recognition with Ultimate, Rescan long gaps and Whisper recovery enabled. Two differently padded raw windows must support the words and timings before adding a line. It can increase runtime. Saving unconfirmed lines is independent.
+
+
+The first three controls govern timing, short phrases and review-only files during Ultimate Whisper recovery. The remaining controls govern unclear MP4 audio retries, name variants and English output checks. See [all settings and defaults](TEST-1.8.22.md).
+
+## Compare
+
+Choose a Japanese SRT and optional English reference, refresh the local model list, select the desired models and click **Run comparison**. Choose **Review pairs A/B only (Gemma)** for the two recommended combinations, **All review pairs A/B/C** to include Qwen3.5, or **Selected individual models** for single-model tests. The tab processes the entire SRT independently of the main queue. See the [comparison settings and reports](TEST-1.8.22.md).
+
 ## Advanced
 
 | Control | Default and effect |
 |---|---|
 | Confirmed names for this input | Select one of the chosen inputs by number and filename. The field below applies only to that input. The selection does not limit which files will run. |
 | Japanese=English pairs separated by ; | **Blank**. Example `ユナ=Yuna;太郎=Taro`. Each pair needs both sides. Names save on switching inputs or running. Clear the field and switch or run to forget that input's list. Moving or replacing a file can change its identity. |
-| Suspicious audio limit per movie (0 = unlimited) | **60**. Enter a nonnegative integer. Applies to Quality → Recheck suspicious audio for Ultimate MP4 translation. It does not cap quiet-gap windows. A large number can extend processing considerably. |
-| Listen for quiet speech in gaps (extra processing) | **Off**. Ultimate MP4 translation only. Uses Speech → Gap to look for missing dialogue in eligible intervals, even with cached Japanese text. Ranks activity, can retry with gain or spectral filtering and can reuse successful empty checks. Separate from rechecking existing suspicious cues. |
+| Suspicious audio limit per movie (0 = unlimited) | **0 in Ultimate**. Enter a nonnegative integer. Applies to Quality → Recheck suspicious audio for Ultimate MP4 translation. It does not cap quiet-gap windows. A large number can extend processing considerably. |
+| Listen for quiet speech in gaps (extra processing) | **On in Ultimate**. Ultimate MP4 translation only. Uses Speech → Gap to look for missing dialogue in eligible intervals, even with cached Japanese text. Ranks activity, can retry with gain or spectral filtering and can reuse successful empty checks. Separate from rechecking existing suspicious cues. |
 | Open progress page when processing starts | **Off**. Automatically opens the local batch HTML file in your default browser. It also works outside Ultimate. It does not start a web server or upload the queue. |
 | Open latest batch progress | Opens the newest batch HTML report already on disk, including a finished or interrupted run. Check the Updated time and filenames. |
 | Clear quiet scan cache | After confirmation, removes saved quiet-gap checks for all titles. Japanese transcripts and outputs remain intact. Use when you specifically want the quiet checks repeated. |
@@ -292,7 +322,7 @@ Paste `%LOCALAPPDATA%\EvelK\SubtitleReports` into Explorer or use **Open local r
 | `Tracks-*.txt` | Manual embedded-track inspection. |
 | `Run-*.txt` | Classic launcher log. |
 
-Under `%LOCALAPPDATA%\EvelK`, preferences live in `subtitles16.json`. Other folders include `SpeechCache18` for transcripts, `GapCache188` for quiet checks, `MovieNames186` for per-input spellings, `Glossary182` for inferred names, `Working15` for working transcripts, and `Progress15` for checkpoints and backups. The output-name index lives in `SubtitleReports\Jobs15`. Keep `Unfinished18.json` for queue recovery. Leave these in place during a job.
+Under `%LOCALAPPDATA%\EvelK`, preferences live in `subtitles1814.json`. Other folders include `SpeechCache18` for transcripts, `GapCache188` for quiet checks, `MovieNames186` for per-input spellings, `Glossary182` for inferred names, `Working15` for working transcripts, and `Progress15` for checkpoints and backups. The output-name index lives in `SubtitleReports\Jobs15`. Keep `Unfinished18.json` for queue recovery. Leave these in place during a job.
 
 ### After an interruption or failed batch
 

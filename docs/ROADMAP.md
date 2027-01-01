@@ -2,30 +2,35 @@
 
 # SubForge roadmap
 
-**Proposed priorities after 1.8.9 · December 2026**  
+**Proposed priorities after 1.8.22 · December 2026**  
 [Installation](INSTALL.md) · [User guide](USER-GUIDE.md) · [Release history](../CHANGELOG.md)
 
 The first goal is to queue a dozen movies, leave the PC overnight and know exactly which outputs are ready in the morning. The version numbers below are planning targets. No features listed here are shipped commitments or scheduled dates.
 
 ## What exists today
 
-Version 1.8.9 includes preflight checks, local transcription and translation, four profiles, batch progress, file-level resume, translation checkpoints, optional quiet-gap scanning, manual review, selectable subtitles and hardcoded copies. The proposed work builds on those capabilities. Keep normal media processing local, preserve original movies, and keep confirmed names optional.
+Version 1.8.22 includes offline speech replay, contextual translation, weighted speech recovery, preflight checks, local transcription and translation, four profiles, batch progress, file-level resume, translation checkpoints, optional quiet-gap scanning, manual review, selectable subtitles and hardcoded copies. The proposed work builds on those capabilities. Keep normal media processing local, preserve original movies, and keep confirmed names optional.
 
 ## Release sequence
 
 | Target | Priority | User outcome | Depends on |
 |---|---|---|---|
 | 1.8.9 | Released | Discover setup or destination problems before leaving the PC | Existing launcher, model and output checks |
-| 1.9.0 | High | Recover a long batch without repeating successful work | Reliable per-file checks and saved job state |
-| 1.9.1 | High | Keep a Kodi library tidy and verify the exported copy | Per-stage results from 1.9.0 |
+| 1.8.10–1.8.21 | Incorporated | Context, speech recovery and model review | [Change history](../CHANGELOG.md) |
+| 1.8.22 | Released | Replay a speech report and preserve existing captions | [Replay guide](TEST-1.8.22.md) |
+| Next | High | Validate unattended batches across different titles | Completion, watchability, timing and recovery after interruption |
+| 1.9.0 | High | Evaluate sentence reconstruction and selectable dialogue styles | Comparison samples and listening tests |
+| 1.9.1 | High | Refine wording and verify regressions | Batch comparisons |
+| Later | High | Recover a long batch without repeating successful work | Reliable per-file checks and saved job state |
+| Later | High | Keep a Kodi library tidy and verify the exported copy | Per-stage queue results |
 | 1.10.0 | Medium | Compare speech and translation changes on the same evidence | Repeatable test clips and versioned settings |
 | 2.0.0 | Longer term | Install, update and manage queues from a unified Windows app | Stable job formats and migration tests |
 
-## 1.8.9 — Released
+## 1.8.9 — Earlier release
 
-[Check setup](USER-GUIDE.md#check-setup-and-launch) reviews selected tracks, local models, expected reuse, filenames and destination space. Launch and resume use the same checks. The main window and dashboard now display SubForge. Next priority is queue recovery.
+[Check setup](USER-GUIDE.md#check-setup-and-launch) reviews selected tracks, local models, expected reuse, filenames and destination space. Launch and resume use the same checks. The main window and dashboard now display SubForge. Next priority is validating the translation and speech tests.
 
-## 1.9.0 — Unattended queue and recovery
+## Later — Unattended queue and recovery
 
 - Add pause after current file, orderly stop, retry failed files and retry export only. Preserve a queue with per-file settings and completed stages.
 - Allow a temporary offline destination to recover through bounded retries. Keep completed local subtitles and clearly distinguish translation success from delivery failure.
@@ -34,7 +39,7 @@ Version 1.8.9 includes preflight checks, local transcription and translation, fo
 
 **Ready when** a 12-input test survives a restart, an unavailable share and an encoder failure. Successful files remain untouched, failed exports can restart from existing subtitles, and each input has a recorded outcome.
 
-## 1.9.1 — Kodi and video delivery
+## Later — Kodi and video delivery
 
 - Offer a separate export directory and a Kodi preset with an English default track. Let users retain sidecars in a local archive outside scanned movie folders.
 - Add optional plain `Movie.srt` naming alongside `Movie.en.srt` with collision checks and a preview of the chosen paths.

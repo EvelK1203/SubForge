@@ -19,6 +19,24 @@ def segments(t):
     if not m or not m.start():return []
     return [t[:m.start()].strip(),t[m.end():].strip()]
 
+def ending(text):
+    return re.sub('でしょう$', 'でしょ',compact(text))
+
+def clipped(reads):
+    """Only a clipped start and optional elongated question ending may differ."""
+    if len(reads)!=2:return ''
+    long,short=sorted(reads,key=lambda x:len(ending(x)),reverse=True)
+    full,tail=ending(long),ending(short)
+    gap=len(full)-len(tail)
+    if not (1<=gap<=3 and len(tail)>=8 and len(tail)>=.75*len(full) and full.endswith(tail)):return ''
+    if re.search(r'ない|なく|ません|[0-9一二三四五六七八九十百千万億]|[私僕俺君彼誰]',full[:gap]):return ''
+    if segments(long) or segments(short) or numbers(long)!=numbers(short):return ''
+    return long
+
+def verified(reads,third):
+    long=clipped(reads)
+    return long if long and ending(long)==ending(third) else ''
+
 def select(t,info,locks):
     reads=info.get('audio_windows',[])
     if len(reads)!=2:return t,'insufficient readings'
@@ -30,7 +48,13 @@ def select(t,info,locks):
     # on the beginning and end of a mixed-speaker caption.
     cand=max(reads,key=lambda x:len(compact(x)))
     new=compact(cand)
-    if a!=b:
+    confirmed=verified(reads,info.get('third_reading',''))
+    if confirmed:
+        import safeguards,quality
+        if safeguards.source_risk(confirmed) or quality.stock(confirmed):return t,'third reading suspect'
+        cand=confirmed
+        new=compact(cand)
+    if a!=b and not confirmed:
         if not (segments(t) and segments(cand) and a[:3]==b[:3] and a[-8:]==b[-8:] and
                 difflib.SequenceMatcher(None,a,b).ratio()>=.78 and
                 difflib.SequenceMatcher(None,original,new).ratio()>=.82):
@@ -48,6 +72,14 @@ def select(t,info,locks):
             or re.search('[一二三四五六七八九十百千万億兆]+[個本枚匹台人点冊杯足着箱]',cand)):
             return t,'protected number'
         return cand,'disputed quantity removed from translation input'
+    if confirmed:
+        if not (info.get('conflict') or info.get('source_warning') or (info.get('checks') and 'suspect word boundary' in info['checks'])):
+            return t,'insufficient evidence'
+        if match.ratio()<.63:return t,'weak alignment'
+        negative='ない|ません|なく|なかった|じゃねえ'
+        if bool(re.search(negative,t))!=bool(re.search(negative,cand)):return t,'changed negative'
+        if bool(re.search('[?？]|ですか|ますか',t))!=bool(re.search('[?？]|ですか|ますか',cand)):return t,'changed question'
+        return cand,'third window confirmed clipped start'
     if not info.get('conflict') or (a==b and match.ratio()<.78):return t,'insufficient evidence'
     return cand,'aligned audio alternative'
 

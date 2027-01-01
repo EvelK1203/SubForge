@@ -153,6 +153,7 @@ def transcribe(missing,track,seconds,engine,settings,log,monitor=None):
     dual=enhanced and profile in pf.DUAL
     if dual:engine='large-v3'
     model=None
+    empty_previews=set()
     loaded=None
     def load(name):
         nonlocal model,loaded
@@ -178,7 +179,10 @@ def transcribe(missing,track,seconds,engine,settings,log,monitor=None):
         log(f'{movie} | diagnostics {base}.jsonl')
         try:
             with base.with_suffix('.jsonl').open('x',encoding='utf-8',buffering=1) as file:
+                review_pool=[]
                 def record(event,a,b,detail=None):
+                    if settings.get('whisper_review') and event in ('review candidate','whisper review only','whisper unsupported'):
+                        review_pool.append(detail)
                     file.write(json.dumps(dict(event=event,start=stamp(a),end=stamp(b),detail=detail),ensure_ascii=False,default=float)+'\n')
                 offset=settings['start']*1000
                 audio=decode(imageio_ffmpeg.get_ffmpeg_exe(),movie,track,seconds,settings['start'],normalize=enhanced)
@@ -195,7 +199,22 @@ def transcribe(missing,track,seconds,engine,settings,log,monitor=None):
                     primary_key=None
                     if settings.get('cache',True):
                         primary_key=lc.primary_identity(movie,settings,track,engine,seconds)
-                    rows=recognize(audio,offset,device,settings,record,log,primary_key)
+                    worker_settings=dict(settings,raw_input=[str(movie),track,seconds]) if settings.get('deep_whisper') else settings
+                    rows=recognize(audio,offset,device,worker_settings,record,log,primary_key)
+                    if settings.get('whisper_review'):
+                        import evidence
+                        candidates=evidence.review(review_pool,rows)
+                        log(f'Whisper review only | {len(candidates)} unconfirmed cues')
+                        if candidates:
+                            review_path=base.with_suffix('.unconfirmed.ja.srt')
+                            save(review_path,render(candidates,end,False))
+                            log('Review only, excluded from translation: '+str(review_path))
+                    if settings.get('deep_whisper') or settings.get('timing_support'):
+                        hits=[r for r in rows if r.get('evidence')=='word timing corroborated' or str(r.get('evidence','')).startswith('whisper original')]
+                        if hits:
+                            extra=base.with_suffix('.whisper.ja.srt')
+                            save(extra,render(hits,end,False))
+                            log('Whisper additions only: '+str(extra))
                 else:
                     rows,added=analyze(audio,load(engine),*args,audit if enhanced else record,log,enhanced)
                     for r in added:r['extra']=True
@@ -219,10 +238,14 @@ def transcribe(missing,track,seconds,engine,settings,log,monitor=None):
                         import library_cache as lc
                         if not any(r.get('evidence')=='Large-v3 fallback' for r in rows):
                             lc.put(movie,settings,track,engine,seconds,text,log)
-                else:log('No Japanese cues retained. See diagnostics.')
+                else:
+                    log('No Japanese cues retained. See diagnostics.')
+                    if settings.get('deep_whisper') and settings['only'] and seconds:
+                        empty_previews.add(movie)
         except Exception:log(traceback.format_exc())
         log(f'Speech stage elapsed {time.monotonic()-t0:.1f}s')
-        if monitor:monitor.speech_done(src.exists())
+        if monitor:monitor.speech_done(src.exists() or movie in empty_previews)
         if index==1:elapsed_total=0.
         elapsed_total+=time.monotonic()-t0
         log(f'Transcription progress | {index}/{len(missing)} | phase ETA {elapsed_total*(len(missing)-index)/index:.0f}s')
+    return empty_previews

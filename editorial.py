@@ -19,6 +19,8 @@ def rhetorical(ja):
     # and internal negatives still need a polarity check.
     return bool(re.search(r'(?:言ってる|そう|どうでもいい|一番|[0-9０-９一二三四五六七八九十]+人|だろう|いい|ある|できる|てる)(?:なん|ん)?じゃない(?:ですか|か|の|よね)?[？！!?。]*$',ja))
 def polarity(ja,en):
+    if re.search('知らない人',ja) and re.search(r'(?i)\bstrangers?\b',en):
+        ja=ja.replace('知らない人','人')
     if rhetorical(ja):ja=re.sub(r'じゃない(?:ですか|か|の|よね)?[？！!?。]*$','',ja)
     ja=re.sub('すいません|すみません|済みません','',ja)
     return bool(re.search('聞いてない|していない|じゃない|いません|ませんでした|できない|知らない|わからない|分からない',ja) and
@@ -31,8 +33,8 @@ def polish(t):
     if t[-1].isalnum() and not re.search(r'(?i)\b(and|but|if|or|because|so|when|that|then|the|a|to|of)$',t):t+='.'
     return t
 def priority(reasons):
-    if any(x in reasons for x in ('unsupported quantity','unusual quantity','unresolved translation','possible false caption','possible missing negative','repeated sentence','check locked name')):return 'high'
-    if any(x in reasons for x in ('quiet gap recovery','confirmed name corrected','perspective protected','wide line','short page','check scene term','audio alternative used','unusual phrase','weak conflicting speech','focused review incomplete','possible speaker change','dual review incomplete','uncertain','check recognition','fast','long','check transcript','possible phonetic Japanese','AI confirmation','single model for review')):return 'review'
+    if any(x in reasons for x in ('name placeholder','untranslated Japanese','unsupported quantity','unusual quantity','unresolved translation','possible false caption','possible missing negative','repeated sentence','check locked name')):return 'high'
+    if any(x in reasons for x in ('speech consensus','contradicted speaker roles','incomplete sentence','ambiguous speech','confirmed overlapping turns','dialogue recovery','weighted dialogue','repeated adjacent clause','broken sentence link','suspect word boundary','mixed reading','damaged source','word timing corroborated','whisper recovery','verified audio retry','quiet gap recovery','possible chant','wide line','short page','check scene term','audio alternative used','unusual phrase','weak conflicting speech','focused review incomplete','possible speaker change','dual review incomplete','uncertain','check recognition','fast','long','check transcript','possible phonetic Japanese','AI confirmation','single model for review')):return 'review'
     return 'info'
 
 def required(ja,names):

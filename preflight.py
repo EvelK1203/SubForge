@@ -9,6 +9,7 @@ import shutil
 import tempfile
 import threading
 
+import planning,presets
 import checkpoints
 import hardsub
 import isolation
@@ -42,7 +43,7 @@ def tags():
         response = conn.getresponse()
         if response.status != 200:
             raise OSError('HTTP '+str(response.status))
-        return {m['name'] for m in json.load(response)['models'] if not m.get('remote_host')}
+        return {m['name'] for m in json.load(response)['models'] if not m.get('remote_host') and not m.get('remote_model')}
     finally:
         conn.close()
 
@@ -91,7 +92,7 @@ def video_name(p, suffix, ext, reserved):
 
 
 def inspect(paths, opts):
-    from local import parse, plan_paths
+    from local import import_ja, plan_paths
     seconds, s, track, export, engine, dialogue, second, books, embed, japanese, default = opts
     paths = list(dict.fromkeys(paths))
     compare = s.get('compare', 0)
@@ -108,10 +109,15 @@ def inspect(paths, opts):
     mode = ('Japanese diagnostic comparison' if compare else 'Japanese transcript only' if only
             else 'Hardcoded MP4' if burn else 'Embedded '+('MKV' if mkv else 'MP4') if embed else 'External SRT')
     movies = any(p.suffix.lower()=='.mp4' for p in paths)
-    lines = [f'{len(paths)} input(s)   •   {profile}   •   {mode}',
+    display=('Custom / ' if s.get('custom_profile') else '')+presets.LABELS.get(profile,profile)
+    lines = [f'{len(paths)} input(s)   •   {display}   •   {mode}',
              f'Start {start}s   •   Duration {str(seconds)+"s" if seconds else "to end"}'
              + (f'   •   Audio track {track+1}' if movies else '')]
     errors, warnings, speech, folders, reservations = [], [], set(), defaultdict(int), {}
+    estimate=0
+    lines.extend(planning.settings(s,export,dialogue,second,embed,japanese,default,movies))
+    if movies and profile==profiles.ULTIMATE and not only and not compare and not s.get('retry_audio'):
+        warnings.append('Unresolved English lines will skip audio retry. Enable it on Recovery.')
     videos = set()
     reports = quality.reports()
     if preview:
@@ -133,6 +139,8 @@ def inspect(paths, opts):
             lines.append('Silero + recovery vs bypass only')
     for i,p in enumerate(paths,1):
         lines.append(f'\n{i}. {p}')
+        span=0
+        count=0
         movie = p.suffix.lower()=='.mp4'
         if re.search(r'\.(?:subtitled|hardsub|en|edited|preview-\d+)(?:[-.]|$)',p.stem,re.I):
             warnings.append(f'{p.name} looks like a previous export. Check the input.')
@@ -140,6 +148,7 @@ def inspect(paths, opts):
         if movie:
             try:
                 meta = hardsub.info(p)
+                span=max(0,min(meta['length']-start,seconds or meta['length']))
                 if len(meta['audio']) <= track:
                     errors.append(f'{p.name} has {len(meta["audio"])} audio track(s). Track {track+1} is unavailable.')
                 if start >= meta['length']:
@@ -149,8 +158,8 @@ def inspect(paths, opts):
                 meta = None
         elif p.suffix.lower()=='.srt':
             try:
-                if not any(b > start*1000 and (not seconds or a < (start+seconds)*1000)
-                           for a,b,_ in parse(p)):
+                count=sum(1 for a,b,_ in import_ja(p,profile) if b > start*1000 and (not seconds or a < (start+seconds)*1000))
+                if not count:
                     errors.append(f'{p.name} has no captions in the selected range.')
             except Exception as exc:
                 errors.append(f'{p.name} cannot read Japanese SRT ({exc}).')
@@ -158,6 +167,7 @@ def inspect(paths, opts):
             errors.append(f'{p.name} is not an MP4 or SRT.')
             continue
         if compare:
+            estimate+=2*planning.estimate(s,span,True)
             folders[reports] += 4*MIB
             lines.append(f'  Two fresh passes → Compare-*/Movie-{i}-pass1.ja.srt, Movie-{i}-pass2.ja.srt and Movie-{i}-comparison.txt')
             continue
@@ -170,17 +180,21 @@ def inspect(paths, opts):
             need = only or s.get('save_ja') or not done or (embed and japanese and not preview)
             if movie:
                 how, recognize = reuse(p,s,track,engine,seconds,src,need)
+                if recognize and s.get('deep_whisper'):
+                    how += ' • Whisper recovery on remaining gaps'
                 if recognize:
                     speech.update(selected)
                     need_ai |= bool(s.get('ai'))
-                if not done and not only and (s.get('target_audio') or s.get('quiet_scan')):
+                if not done and not only and (s.get('target_audio') or s.get('quiet_scan') or s.get('retry_audio')):
                     speech.add('large-v3')
                     how += ' • optional audio checks'
+                estimate+=planning.estimate(s,span,recognize,not done and not only)
                 lines.append('  '+how)
                 if not temp:
                     lines.append('  Japanese → '+src.name)
             else:
-                lines.append('  Japanese SRT input • no speech model')
+                estimate+=planning.estimate(s,translate=not done and not only,cues=count)
+                lines.append(f'  Japanese SRT input • {count} cues • no speech model')
             if only:
                 continue
             checkpoint = Path(str(out)[:-len('.en.srt')]+'.progress.json')
@@ -211,12 +225,20 @@ def inspect(paths, opts):
     if translating:
         required = [language]
         if s.get('dual'):
-            required.append(second_opinion.REVIEWER)
-            if language != second_opinion.PRIMARY:
-                errors.append('Dual review requires qwen3:14b on Cache.')
+            required.append(s.get('reviewer',second_opinion.REVIEWER))
+            if language == required[-1]:
+                errors.append('Select different primary and secondary models.')
         lines.insert(2,'Ollama   •   '+' + '.join(required))
         try:
             installed = tags()
+            import safeguards as safe
+            if language==safe.LARGE and s.get('fallback',True):
+                if safe.SMALL in installed and safe.SMALL not in required[1:]:
+                    lines.append('Automatic fallback available • '+safe.SMALL)
+                    if language not in installed:
+                        warnings.append('Qwen4 missing. Using local '+safe.SMALL)
+                        required=required[1:]
+                else:warnings.append('Automatic fallback unavailable. Install Qwen3 14B and choose a different reviewer.')
             for model in required:
                 if model not in installed:
                     errors.append(f'Missing local model {model}. Run ollama pull {model} or select an installed local tag.')
@@ -259,6 +281,9 @@ def inspect(paths, opts):
         except OSError as exc:
             errors.append(f'{folder} destination check failed. Check write and rename access ({exc}).')
     lines.append('Includes a small allowance for subtitles. Names and reuse can change if files change.')
+    if estimate:
+        lines[1:1]=['Estimated batch time • '+planning.window(estimate),
+                    'Rough GPU estimate. Includes speech and translation work only. Video export and file transfers are extra.']
     return errors,warnings,lines
 
 
@@ -269,7 +294,7 @@ def dialog(root,paths,opts,check_only,accept):
     from tkinter.scrolledtext import ScrolledText
     from queue import Queue
     win=tk.Toplevel(root)
-    win.title('SubForge 1.8.9  |  Check setup')
+    win.title('SubForge 1.8.22  |  Check setup')
     win.transient(root)
     win.geometry(f'{min(850,root.winfo_screenwidth()-60)}x{min(640,root.winfo_screenheight()-100)}')
     win.grab_set()

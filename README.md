@@ -10,7 +10,9 @@ Create English subtitles from Japanese dialogue on a Windows PC. Start with an M
 
 **[Download SubForge for Windows x64](https://github.com/EvelK1203/SubForge/archive/refs/heads/main.zip)** · [Installation guide](docs/INSTALL.md) · [User guide](docs/USER-GUIDE.md)
 
-Current version **1.8.9** by EvelK. The public ZIP includes the Windows launchers and documentation. You can download it without a GitHub account or Git. The first setup downloads Python packages and the models you choose. Once prepared, SubForge can process locally without an internet connection or paid API key.
+**[1.8.22 replay guide](docs/TEST-1.8.22.md)** · Replay completed speech reports locally, inspect new Japanese captions and translate the combined SRT. Ultimate checks repeated readings and speaker roles.
+
+Version **1.8.22** by EvelK. The public ZIP includes the Windows launchers and documentation. You can download it without a GitHub account or Git. The first setup downloads Python packages and the models you choose. Once prepared, SubForge can process locally without an internet connection or paid API key.
 
 ## Choose a starting point
 
@@ -26,8 +28,8 @@ Current version **1.8.9** by EvelK. The public ZIP includes the Windows launcher
 Use Windows x64 and Python 3.11 x64 with Tkinter. The launcher can offer to install Python through WinGet. Budget roughly 25 GB for the base setup, plus space for optional models and video copies. A compatible NVIDIA GPU speeds up recognition. CPU processing is available and can take longer.
 
 1. **Extract the ZIP.** In File Explorer, choose **Extract All**. Open the extracted folder containing `Start.cmd`. Keep the scripts and `vendor` folder together.
-2. **Prepare the models.** Install and start [Ollama for Windows](https://ollama.com/download/windows). Double-click **Prepare Models.cmd** and wait for **Local models ready**. Then run **Prepare Kotoba.cmd** for the default **Maximum Accuracy** profile. To skip Kotoba, select **Enhanced** with **Whisper Large-v3** instead.
-3. **Test a conversation.** Open **Start.cmd**, choose an MP4 and select **External SRT**. Under **Preview & input**, choose the Japanese audio track and set a two-minute range containing speech.
+2. **Prepare the models.** Install and start [Ollama for Windows](https://ollama.com/download/windows). Double-click **Prepare Models.cmd** and wait for **Local models ready**. Choose **Balanced** for a first run. For Maximum or Ultimate, see the [profile requirements](docs/TEST-1.8.22.md).
+3. **Test a conversation.** Open **Start.cmd**, choose an MP4 and select **External SRT**. Under **Show advanced settings → Preview & input**, choose the Japanese audio track and set a two-minute range containing speech.
 4. **Check and start.** Select **Check setup** to inspect the files, model availability and destination space. Return to settings, choose **Run locally** and confirm **Start with warnings** if the only warning is your intended preview. Leave the console open.
 5. **Review the result.** Load the preview SRT in your player and seek to the selected passage in the original movie. Select **Full movie** before running the complete translation.
 
@@ -46,7 +48,7 @@ Reports and caches can contain filenames, paths and dialogue. Keep them local. F
 - [Verification checklist](TESTS.txt) uses your own files and includes an offline SRT example.
 - [Release history](CHANGELOG.md) lists downloadable versions and comparisons. [Roadmap](docs/ROADMAP.md) describes proposed work.
 
-For a reproducible build, download the [1.8.9 snapshot](https://github.com/EvelK1203/SubForge/archive/5b041054b7f9810aec226e84d331add00d8df819.zip). It contains the documentation as originally shipped. Use the online guides above for current instructions. The [manifest](releases.json) records original package checksums, which differ from GitHub-generated ZIPs.
+For older snapshots and downloads, see the [release history](CHANGELOG.md). The [archive manifest](releases.json) records original package checksums, which differ from GitHub-generated ZIPs.
 
 Earlier versions used the name **EvelK Local Subtitles**. The Windows data folders retain that name for compatibility. Third-party notices for [Janome](vendor/Janome-0.5.0.dist-info/NOTICE.txt) are included with its [license](vendor/Janome-0.5.0.dist-info/LICENSE.txt).
 

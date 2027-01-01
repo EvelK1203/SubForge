@@ -5,12 +5,16 @@ import editorial as ed
 
 def risks(t,info):
     t=unicodedata.normalize('NFKC',t)
-    flags=[]
+    import safeguards
+    warning=safeguards.source_risk(t)
+    flags=[warning] if warning else []
     if re.search(r'(?:\d[\d,]{3,}|[\d一二三四五六七八九十百千]+[万億兆])\s*(?:個|本|枚|匹|台|人|点|冊|杯|足|着|箱|つ)',t):
         flags.append('unusual quantity')
     if re.search(r'([^\s。、]{3,8})\1{2,}',t) or (info.get('conflict') and re.search(r'[ァ-ヺー]{5,}と(?:いう|ゆう)|[一-鿿]{2,}\d+万',t)):
         flags.append('unusual phrase')
     if ed.turns(t):flags.append('possible speaker change')
+    if re.search('(?:風邪魔|邪魔).{0,16}着替え|治療場|終了オーバー|さんお気に入り$|中途失調|健庁舎|顕著者',t):
+        flags.append('ambiguous speech')
     if info.get('conflict') and (info.get('avg_logprob',0)<-.75 or info.get('no_speech_prob',0)>.32):
         flags.append('weak conflicting speech')
     return flags
@@ -22,14 +26,19 @@ def select(rows,meta,log=None,limit=60):
         if flags:
             meta[a]=dict(meta.get(a,{}),checks=flags)
             if 450<=b-a<=20000:jobs.append((a,b))
-    jobs.sort(key=lambda ab:('unusual quantity' not in meta[ab[0]]['checks'],'possible speaker change' not in meta[ab[0]]['checks'],ab[0]))
+    def priority(job):
+        start=job[0]
+        checks=meta[start]['checks']
+        suspect=any(f in ('damaged source','suspect word boundary','mixed reading') for f in checks)
+        return not suspect,'unusual quantity' not in checks,'possible speaker change' not in checks,start
+    jobs.sort(key=priority)
     if log:log(f'Targeted audio | {len(jobs)} eligible | limit {limit or "unlimited"}')
     return jobs[:limit] if limit else jobs
 
-def listen(model,audio,base,a,b):
+def listen(model,audio,base,a,b,pads=(160,1000)):
     import numpy as np
     reads=[]
-    for pad in (160,1000):
+    for pad in pads:
         lo=max(base,a-pad)
         clip=audio[(lo-base)*16:(b+pad-base)*16]
         if len(clip)<4000:continue
@@ -67,7 +76,11 @@ def worker(folder):
         try:
             base=max(0,a-1000)
             audio=decode(exe,movie,track,(b+1000-base)/1000,base/1000)
+            import readings
             result=dict(readings=listen(load(),audio,base,a,b))
+            if readings.clipped(result['readings']):
+                extra=listen(load(),audio,base,a,b,(540,))
+                result['third']=extra[0] if extra else ''
         except (ValueError,RuntimeError,OSError) as exc:result=dict(error=str(exc)[:160])
         store(a,result)
     # Decode nearby ranges once, in chunks of at most 96 s, and rank within each.
@@ -144,6 +157,12 @@ def recheck(movie,track,jobs,meta,log,gaps=None,cache=True,fresh=False,stats=Non
             ok+=1
             reads=d['readings']
             meta[a]['audio_windows']=reads
+            if 'third' in d:
+                import readings
+                meta[a]['third_reading']=d['third']
+                confirmed=readings.verified(reads,d['third'])
+                if confirmed:meta[a]['audio_consensus']=confirmed
+                log(f"Third audio window | {a} ms | "+('matched longer reading' if confirmed else 'unconfirmed'))
             if len(reads)==2 and re.sub(r'[\W_]','',reads[0])==re.sub(r'[\W_]','',reads[1]):
                 matches+=1;meta[a]['audio_consensus']=reads[0]
         if jobs:log(f'Targeted audio | {ok}/{len(jobs)} scanned | {matches} matching window pairs')

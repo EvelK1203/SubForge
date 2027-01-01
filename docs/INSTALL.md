@@ -2,14 +2,15 @@
 
 # SubForge installation guide
 
-**Windows x64 · Version 1.8.9 · EvelK**  
+**Windows x64 · Version 1.8.22 · EvelK**
+
 [User guide](USER-GUIDE.md) · [Roadmap](ROADMAP.md) · [Project home](../README.md)
 
 **[Download the public Windows ZIP](https://github.com/EvelK1203/SubForge/archive/refs/heads/main.zip)**. No GitHub account or Git installation is required. The ZIP includes the application scripts. The preparation commands download dependencies and models separately.
 
 **First installation?** Choose your workflow below, then follow steps 1–4. For a quick test without a movie, use the [sample Japanese SRT](../TESTS.txt).
 
-The main window displays **SubForge 1.8.9 | EvelK**. Existing 1.8.8 users can extract into a fresh folder and run Start.cmd. No new model or runtime installation is required. Keep the existing EvelK folders.
+For offline speech replay, follow the [1.8.22 replay guide](TEST-1.8.22.md). The main window displays **SubForge 1.8.22 | EvelK**. Existing users can extract into a fresh folder and run Start.cmd. Check that the models required by the selected profile are installed. Keep the existing EvelK folders.
 
 ## Choose the work you want to do
 
@@ -17,12 +18,12 @@ The first launch of any supplied command sets up the shared Python environment i
 
 | Goal | Prepare once while online | What to select |
 |---|---|---|
-| Translate an MP4 with the factory settings | Start Ollama, run **Prepare Models.cmd**, then **Prepare Kotoba.cmd** | Maximum Accuracy |
-| Translate an MP4 with one speech model | Start Ollama and run **Prepare Models.cmd** | Enhanced or Standard, Whisper Large-v3 |
+| Translate an MP4 with the factory settings | Start Ollama and run **Prepare Models.cmd** | Balanced |
+| Translate an MP4 with one speech model | Start Ollama and run **Prepare Models.cmd** | Balanced or Fast, Whisper Large-v3 |
 | Translate an existing Japanese SRT | Start Ollama, run `ollama pull qwen3:14b`, then **Start.cmd** to install dependencies | External SRT. No speech download needed |
-| Produce Japanese only, or run Classic without Ollama | Install the runtime and download Large-v3 using the commands below | Standard with Japanese transcript only, or **Classic.cmd** |
+| Produce Japanese only, or run Classic without Ollama | Install the runtime and download Large-v3 using the commands below | Fast with Japanese transcript only, or **Classic.cmd** |
 | Embed or burn an existing English SRT | Run **Start.cmd** to install the runtime | Use the manual buttons on Embedding or Hardcode. No Ollama or speech models needed |
-| Use Ultimate Accuracy with every optional check | Prepare both base models and Kotoba. Run **Prepare Ultimate.cmd** and `ollama pull gemma3:12b` | Ultimate Accuracy. Enable AI denoising and Dual review separately |
+| Use Ultimate Accuracy with every optional check | Prepare both base models and Kotoba. Run **Prepare Ultimate.cmd**, `ollama pull gemma3:12b` and `ollama pull qwen4:35b-a3b` | Ultimate Accuracy |
 
 **Prepare Ultimate.cmd only installs the optional denoiser.** It does not install the rest of the Ultimate setup. Selecting Ultimate alone does not enable every extra check.
 
@@ -43,7 +44,7 @@ For a dozen 1.3 GB movies, 110% hardcoding targets about 17.2 GB of **additional
 ## 2. Extract the application
 
 1. [Download the ZIP](https://github.com/EvelK1203/SubForge/archive/refs/heads/main.zip) or open [SubForge](https://github.com/EvelK1203/SubForge) and choose **Code → Download ZIP**. The main branch includes the current guides.
-2. Use **Extract All**. Put the directory containing `Start.cmd` in a fresh local folder such as `C:\Tools\SubForge\1.8.9`. Do not run from the ZIP viewer.
+2. Use **Extract All**. Put the directory containing `Start.cmd` in a fresh local folder such as `C:\Tools\SubForge\1.8.22`. Do not run from the ZIP viewer.
 3. Confirm that `local.py`, `subtitles.py`, `branding.py`, `assets`, `vendor` and the preparation commands are together. Keep all support files. Supply your own MP4 or SRT. The ZIP does not include movie samples or model weights.
 4. Use File Explorer to launch the commands below. The console pauses at the end. Read the last lines before pressing a key. A pause also appears after some failures.
 
@@ -56,7 +57,7 @@ git clone https://github.com/EvelK1203/SubForge.git
 cd SubForge
 ```
 
-For the exact 1.8.9 application snapshot, see [release history](../CHANGELOG.md). Older snapshots preserve their original instructions. Follow the current online guide for public download and setup steps.
+For earlier application snapshots, see [release history](../CHANGELOG.md). Older snapshots preserve their original instructions. Follow the current online guide for public download and setup steps.
 
 ## 3. Install the runtime and translation engine
 
@@ -66,7 +67,7 @@ For English translation through **Start.cmd**, install [Ollama for Windows](http
 
 For an existing Japanese SRT, run `ollama pull qwen3:14b` in Command Prompt, then open **Start.cmd**. Choose your SRT, **External SRT** and **Full movie**. Skip the MP4 model setup below.
 
-For a first MP4 translation, double-click **Prepare Models.cmd**. Accept the Python installation if offered and needed. If WinGet is unavailable, install Python 3.11 x64 with the components above, then reopen the command. Wait for **Local models ready**. Next run **Prepare Kotoba.cmd** and wait for **Kotoba ready**. You can now use the default profile.
+For a first MP4 translation, double-click **Prepare Models.cmd**. Accept the Python installation if offered and needed. If WinGet is unavailable, install Python 3.11 x64 with the components above, then reopen the command. Wait for **Local models ready**. Use Balanced, or follow the [accuracy profile requirements](TEST-1.8.22.md).
 
 For Japanese-only or Classic use without Ollama, run **Start.cmd** once and close the graphical window after setup. In **Command Prompt** run the following command while online to fetch just Large-v3.
 
@@ -84,20 +85,20 @@ For Japanese-only or Classic use without Ollama, run **Start.cmd** once and clos
 | Prepare Ultimate.cmd | Calls `Start.cmd --ultimate`. Checks ONNX Runtime and prepares the checksum-verified GTCRN speech denoiser at `%LOCALAPPDATA%\EvelK\Models\gtcrn_simple.onnx`. This extra pass runs on CPU. |
 | Classic.cmd | Uses the shared runtime, opens the older direct Large-v3 workflow and skips Ollama. See the [Classic controls](USER-GUIDE.md#classic). |
 
-**Dual review** requires both `qwen3:14b` and `gemma3:12b`. Install the reviewer separately in Command Prompt.
+**Dual review** requires two different local models. Maximum uses `qwen3:14b` and Ultimate uses `qwen4:35b-a3b`. Both select `gemma3:12b` for review. Install the reviewer separately in Command Prompt.
 
 ```bat
 ollama pull gemma3:12b
 ollama list
 ```
 
-For an alternative translator, install a local model that can return structured JSON. Copy the exact installed tag into **Cache → Installed local Ollama model**. Test a short SRT first. Dual review requires the original Qwen tag.
+For an alternative translator, install a local model that can return structured JSON. Copy the exact installed tag into **Translation → Primary translator**. Test a short SRT first. Choose a second model on Translation for dual review. The optional A/B/C test additionally uses `qwen4:35b-a3b` and `qwen3.5:9b`.
 
 ### Runtime inventory
 
 The launcher uses `%LOCALAPPDATA%\EvelK\Subtitles-v11`. It can reuse CUDA DLLs from an older `Subtitles-v1` environment. Keep that folder if present.
 
-| Software | Role in 1.8.9 |
+| Software | Role in 1.8.22 |
 |---|---|
 | PyTorch 2.8.0, CUDA 12.8 build | Provides GPU libraries when compatible existing DLLs are absent. The launcher may install it on a CPU-only PC as well. |
 | faster-whisper 1.2.1 and CTranslate2 4.6.0 | Speech recognition and device selection. |
@@ -128,7 +129,7 @@ For rollback, open the previous folder. Settings and caches are shared across ve
 |---|---|
 | Console reports setup failed | Find the first failed command. Check free space and downloads. Run `py -3.11 -m tkinter` to verify that Tk opens if the Python launcher is installed. Retry the same preparation command. |
 | Ollama cannot be reached | Start the local service. In a new terminal run `ollama list`. Check the Windows account and exact model tag. |
-| Missing speech model | Run the matching preparation command online. For a quick test without Kotoba, select Enhanced with Large-v3. |
+| Missing speech model | Run the matching preparation command online. For a quick test without Kotoba, select Balanced with Large-v3. |
 | CUDA or DLL error | Check the driver with `nvidia-smi` on NVIDIA systems. Check the x64 Microsoft Visual C++ runtime and the existing CUDA library folders. A detected but broken GPU can still fail. Test Classic with Force CPU processing to isolate speech problems. |
 | Denoiser unavailable | Re-run Prepare Ultimate.cmd or clear AI denoising. Enhanced audio recovery can remain enabled. |
 | Encoder fails | Test a small SDR preview with CPU (x264). For HDR use selectable subtitles. |

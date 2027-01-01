@@ -15,6 +15,12 @@ def write(p,doc):
 def identity(p,s,track,engine,seconds):
     st=p.stat()
     speech={k:s.get(k) for k in ('profile','level','bypass','recover','gap','adaptive','whisper','ai')}
+    if s.get("retry_unconfirmed"):speech["retry_unconfirmed"]=1
+    if s.get("deep_whisper"):speech["deep_whisper"]=3
+    if s.get("deep_whisper") and s.get("retry_unconfirmed") and s.get("profile")=="Ultimate Accuracy":
+        speech["consensus"]=3
+    for k in ("timing_support","whisper_review","short_whispers"):
+        if s.get(k):speech[k]=True
     return [os.path.normcase(str(p.absolute())),st.st_size,st.st_mtime_ns,track,engine,speech,s['start'],seconds or 0]
 
 def entry(key):return home()/(qc.signature(key)+'.json')
@@ -28,8 +34,10 @@ def put(p,s,track,engine,seconds,text,log):
 
 def primary_identity(p,s,track,engine,seconds):
     key=identity(p,s,track,engine,seconds)
-    key[5]={k:v for k,v in key[5].items() if k not in ('adaptive','whisper','ai')}
+    key[5]={k:v for k,v in key[5].items() if k not in ('adaptive','whisper','ai','deep_whisper','timing_support','whisper_review','short_whispers','retry_unconfirmed')}
+    key[5].pop('consensus',None)
     key[5]['phase']='primary'
+    if s.get('profile')=='Ultimate Accuracy':key[5]['evidence_version']=1
     return key
 
 def primary_data(key):
