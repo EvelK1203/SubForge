@@ -22,3 +22,13 @@ Follow the [reporting checklist](docs/INSTALL.md#reporting-a-problem). Include t
 ## Release checklist
 
 For future source ZIPs, include LICENSE, NOTICE, THIRD_PARTY_NOTICES.md and the complete vendor directory with its original licenses and notices. Run the packaging tests against a clean extraction. Check the release links and record the archive checksum. Keep downloaded runtimes and model weights separate unless their redistribution terms have been reviewed.
+
+## Publishing a Windows release
+
+1. Merge the versioned application, matching PDF, installation and user guides, tests and newest changelog entry into `main`. The first level-two changelog heading must start with the version number followed by a space.
+2. Open [Publish Release](https://github.com/EvelK1203/SubForge/actions/workflows/publish-release.yml) and choose **Run workflow**. Select `main` and enter the version without a leading v, for example `1.8.23`.
+3. Leave **Publish a preview** clear for a stable release. A preview uses a separate tag such as `v1.8.23-preview` and leaves the latest stable release unchanged. Use each tag only once.
+4. Wait for both jobs to succeed. The build job checks version labels, builds the ZIP and tests its extracted contents. The publish job verifies SHA-256 checksums, then creates the release with the Windows ZIP, PDF and checksum file. Confirm the assets on [Releases](https://github.com/EvelK1203/SubForge/releases).
+5. For a failed build, open the failed step and correct the underlying issue. If publishing stops, inspect existing tags and drafts before retrying. The workflow refuses to replace existing tags or releases.
+
+The workflow uses GitHub's temporary token. Only the publishing job requests repository contents write access. No personal access token, model downloads or private media are required.

@@ -12,22 +12,18 @@ on:
         type: boolean
         default: false
 
-  push:
-    branches: [main]
-    paths: ['.github/workflows/publish-release.yml']
-
 permissions: {}
 concurrency:
   group: subforge-release
   cancel-in-progress: false
 
 env:
-  VERSION: ${{ inputs.version || '1.8.22' }}
+  VERSION: ${{ inputs.version }}
   PREVIEW: ${{ inputs.prerelease && 'true' || 'false' }}
 
 jobs:
   build:
-    if: github.repository == 'EvelK1203/SubForge' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.before == 'ed3d32716b26581a228763d4920dac4290e5a90b')
+    if: github.repository == 'EvelK1203/SubForge' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -78,36 +74,14 @@ jobs:
             tag="$tag-preview"
             flags=(--prerelease)
           fi
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            expected=d0c71daea3b3a913c640d60f7068e32b33c28e1e
-            actual=$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)
-            [[ "$actual" == "$expected" && "$tag" == v1.8.22 ]]
-            flags+=(--verify-tag)
-            if gh release view "$tag" --json url,isDraft,isPrerelease,assets --jq '{url,isDraft,isPrerelease,assets:[.assets[].name]}'; then
-              existing=$(gh release view "$tag" --json assets --jq '.assets[].name')
-              for file in *.zip *.pdf SHA256SUMS.txt; do
-                if grep -Fxq "$file" <<< "$existing"; then
-                  echo "Preserving existing $file"
-                  gh release download "$tag" --pattern "$file" --dir ../existing
-                  cmp "$file" "../existing/$file"
-                fi
-              done
-              for file in *.zip *.pdf SHA256SUMS.txt; do
-                if ! grep -Fxq "$file" <<< "$existing"; then
-                  gh release upload "$tag" "$file"
-                fi
-              done
-            else
-              gh release create "$tag" --title "SubForge 1.8.22" --notes-file ../release-notes.md --verify-tag --latest *.zip *.pdf SHA256SUMS.txt
-            fi
-            gh release view "$tag" --json url,isDraft,isPrerelease,assets --jq '{url,isDraft,isPrerelease,assets:[.assets[].name]}'
-            exit 0
-          fi
+          package="SubForge-${tag#v}-Windows.zip"
+          guide="SubForge-$VERSION-Guide.pdf"
+          test -s "$package" && test -s "$guide" || exit 1
           refs=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq '.[].ref')
           if grep -Fxq "refs/tags/$tag" <<< "$refs" || gh release view "$tag" >/dev/null 2>&1; then
             echo "::error::Tag or release $tag already exists. Nothing was replaced."
             exit 1
           fi
           gh release create "$tag" --target "$GITHUB_SHA" --title "SubForge ${tag#v}" \
-            --notes-file ../release-notes.md "${flags[@]}" *.zip *.pdf SHA256SUMS.txt
+            --notes-file ../release-notes.md "${flags[@]}" "$package" "$guide" SHA256SUMS.txt
           gh release view "$tag" --json url,assets,isPrerelease
