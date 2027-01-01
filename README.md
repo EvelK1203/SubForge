@@ -8,7 +8,7 @@
 
 Create English subtitles from Japanese dialogue on a Windows PC. Start with an MP4 or a Japanese SRT, then save an English SRT, add selectable tracks to a video copy, or burn captions into an MP4.
 
-**[Download SubForge for Windows x64](https://github.com/EvelK1203/SubForge/archive/355f9080f7c5b47de9977fe2cb9106b46094076a.zip)** · [Download the PDF guide](SubForge-1.8.22-Guide.pdf) · [Installation guide](docs/INSTALL.md) · [User guide](docs/USER-GUIDE.md)
+**[Download SubForge for Windows x64](https://github.com/EvelK1203/SubForge/archive/ab9b10d9538a6f465079dd447c436ce1b9c47a66.zip)** · [Download the PDF guide](SubForge-1.8.22-Guide.pdf) · [Installation guide](docs/INSTALL.md) · [User guide](docs/USER-GUIDE.md)
 
 **[1.8.22 replay guide](docs/TEST-1.8.22.md)** · Replay completed speech reports locally, inspect new Japanese captions and translate the combined SRT. Ultimate checks repeated readings and speaker roles.
 
