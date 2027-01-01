@@ -4,9 +4,9 @@
 
 **SubForge 1.8.22 · Windows x64**
 
-[Installation](INSTALL.md) · [Roadmap](ROADMAP.md) · [Project home](../README.md)
+[Installation](INSTALL.md) · [Roadmap](ROADMAP.md) · [Project home](../README.md) · [PDF manual](../SubForge-1.8.22-Guide.pdf)
 
-[Quick workflows](#quick-workflows) · [Main window](#main-window) · [Profiles](#profiles) · [Preview & input](#preview--input) · [Speech](#speech) · [Translation](#translation) · [Quality](#quality) · [Embedding](#embedding) · [Hardcode](#hardcode) · [Cache](#cache) · [Recovery](#recovery) · [Compare](#compare) · [Advanced](#advanced) · [Review edits](#review-edits) · [Files and recovery](#files-and-recovery) · [Classic](#classic)
+[Quick workflows](#quick-workflows) · [Main window](#main-window) · [Profiles](#profiles) · [Preview & input](#preview--input) · [Speech](#speech) · [Translation](#translation) · [Quality](#quality) · [Embedding](#embedding) · [Hardcode](#hardcode) · [Cache](#cache) · [Recovery](#recovery) · [Offline replay](#offline-replay) · [Compare](#compare) · [Advanced](#advanced) · [Review edits](#review-edits) · [Files and recovery](#files-and-recovery) · [Classic](#classic)
 
 A **cue** is one timed caption. The main workflow recognizes Japanese from an MP4, cleans the transcript, translates it locally, checks the results and writes English subtitles. A Japanese SRT starts at the text stage. An existing English SRT goes directly to an export or editing tool.
 
@@ -22,6 +22,12 @@ New to SubForge? [Download the public ZIP](https://github.com/EvelK1203/SubForge
 4. For selectable English in Kodi, choose **Embedded subtitles**, leave **Mark English as the default subtitle track** on, and leave both Japanese output options off unless wanted. Enable **Open progress page when processing starts** on Advanced. No confirmed names are required.
 5. Make sure the machine will stay awake, the destination has room and the network share remains accessible. Select **Run locally**, review the preflight report and confirm the start. Keep the console open. One batch uses one set of time and track settings. Group movies separately if their Japanese track numbers differ.
 6. Check **Failed**, the console summary and warnings. Play a passage near the beginning, middle and end of a finished video. Verify the exact copy Kodi is opening.
+### Which Japanese option do I need?
+
+- **English SRT only** — Choose External SRT. Leave Japanese transcript only and Save Japanese SRT beside the movie off. The cache can stay on.
+- **Both languages** — Enable Preview & input → Save Japanese SRT beside the movie. Leave Speech → Japanese transcript only off. A full run saves `Movie.ja.srt` and `Movie.en.srt`.
+- **Japanese only** — Enable Speech → Japanese transcript only. The setup warning confirms that English translation and video export will be skipped.
+
 
 ### Pick settings by goal
 
@@ -81,11 +87,25 @@ SubForge creates, renames and removes a unique temporary probe in each output di
 
 ## Profiles
 
-Ultimate Accuracy compares speech recognition passes and rechecks likely gaps. Use [Replay Speech.cmd](TEST-1.8.18.md#replay-without-a-movie) for an offline diagnostic replay.
+Choose a profile before adjusting individual settings. Selecting it again restores its processing defaults. A change to a preset value shows **Custom**. Open **Show advanced settings** for individual controls. Check output, time range and audio track separately.
 
-Ultimate Accuracy with dual review automatically checks for a sentence split across adjacent captions. The translator can rewrite two to five fragments together and the reviewer can reject the entire change. The Dual report includes the original group, available proposals and decisions under `sentence_review`. See [how to compare runs](TEST-1.8.18.md#validation-with-a-previous-run).
+Ultimate Accuracy with dual review automatically checks for a sentence split across adjacent captions. The translator can rewrite two to five fragments together and the reviewer can reject the entire change. The Dual report includes the original group, available proposals and decisions under `sentence_review`.
 
-See [export checks](TEST-1.8.18.md#export-checks) for punctuation and one-word fragments. See the [profile settings table](TEST-1.8.18.md). Use Show advanced settings for all tabs below.
+### Preset defaults
+
+| Setting | Fast | Balanced | Maximum Accuracy | Ultimate Accuracy |
+|---|---|---|---|---|
+| Translator | qwen3:14b | qwen3:14b | qwen3:14b | qwen4:35b-a3b |
+| Reviewer | Off | Off | gemma3:12b | gemma3:12b |
+| Sensitivity | 50 | 65 | 70 | 70 |
+| Minimum gap | 30 s | 25 s | 20 s | 20 s |
+| Enhanced recovery | Off | Off | On | On |
+| AI denoising and Whisper recovery | Off | Off | Off | On |
+| Qwen3 fallback | Off | Off | Off | On |
+
+All four presets enable the speech cache and long gap rescans. The **Translation** tab controls normal jobs. **Compare** has separate model choices. If you see a warning about identical models, select a different secondary reviewer or restore the preset.
+
+### Choosing a profile
 
 | Profile | Recognition on an MP4 | When to use it |
 |---|---|---|
@@ -146,7 +166,7 @@ All comparisons require an MP4 and use Fast recognition. They create Japanese re
 | Dual review | Available with Maximum and Ultimate. A second model checks selected captions. Suspicious transcripts get a separate source check. |
 | Secondary reviewer | Select a different local tag. Both accuracy presets use gemma3:12b. |
 | Refresh installed models | Reads local Ollama tags without downloading weights. |
-| Fall back from Qwen4 35B to local Qwen3 14B | On in Ultimate. Applies to normal runs with qwen4:35b-a3b. See [replay guide](TEST-1.8.22.md). |
+| Fall back from Qwen4 35B to local Qwen3 14B | On in Ultimate. Keep both models installed. Check the Local report for the actual translator used if available memory is low. |
 
 ## Quality
 
@@ -240,14 +260,37 @@ Cache keys include the input path, size, modification time, audio track, speech 
 
 ## Recovery
 
-**Recheck unresolved translations against MP4 audio** runs after translation for Ultimate MP4s. It is enabled by the Ultimate preset. **Recheck unconfirmed speech twice** is enabled by the Ultimate preset and runs during fresh recognition with Ultimate, Rescan long gaps and Whisper recovery enabled. Two differently padded raw windows must support the words and timings before adding a line. It can increase runtime. Saving unconfirmed lines is independent.
+Open **Show advanced settings → Recovery**. The Ultimate preset enables these checks. A Japanese SRT skips all audio checks.
+
+| Option | Effect |
+|---|---|
+| Confirm word timing across three matching readings | Uses timing agreement to assess a possible missing line. |
+| Short phrases during Whisper recovery | Allows brief speech candidates to be checked in gaps. Listen to quiet passages if extra captions appear. |
+| Save unconfirmed speech separately in reports | Keeps uncertain candidates available for review without adding them to the main transcript. |
+| Recheck unresolved translations against MP4 audio | Revisits difficult passages after translation. The original MP4 must remain available. |
+| Recheck unconfirmed speech twice | Checks two differently padded audio windows during fresh recognition. Requires Ultimate, gap rescanning and Whisper recovery. |
+| Reconcile variant spellings in repeated names | Checks for inconsistent spellings of recurring names in English. |
+| Retry placeholders and untranslated Japanese | Gives incomplete English lines another translation attempt. |
+
+## Offline replay
+
+Use replay to reassess existing speech evidence without processing the movie again. If a conversation was never captured, run fresh recognition on the original audio.
+
+1. Click **Open local reports** and locate the completed `Speech-*.jsonl` for the Ultimate run. Launch **Replay Speech.cmd** from the application folder and select the report.
+2. Open the new numbered folder beside the report. **combined.ja.srt** contains the accepted captions plus supported additions. **proposed.ja.srt** appears only when there are additions and contains just those lines. **decisions.json** records the evidence.
+3. For a complete translation, select **only combined.ja.srt** in **Start.cmd**. Choose **Ultimate Accuracy**, **External SRT**, **Full movie** and **Cache → New translation using cached speech**. Turn **Japanese transcript only** off. Check setup and run locally.
+4. Compare the English results by timestamp. Added captions can change the line numbers. Keep the original SRT for comparison.
+
+Replay reads saved recognition attempts. It cannot listen again. Older reports may have fewer readings. A decision marked `verify` stays out of the replay transcript. Fresh movie processing can check uncertain readings against additional audio windows.
 
 
-The first three controls govern timing, short phrases and review-only files during Ultimate Whisper recovery. The remaining controls govern unclear MP4 audio retries, name variants and English output checks. See [all settings and defaults](TEST-1.8.22.md).
+
 
 ## Compare
 
-Choose a Japanese SRT and optional English reference, refresh the local model list, select the desired models and click **Run comparison**. Choose **Review pairs A/B only (Gemma)** for the two recommended combinations, **All review pairs A/B/C** to include Qwen3.5, or **Selected individual models** for single-model tests. The tab processes the entire SRT independently of the main queue. See the [comparison settings and reports](TEST-1.8.22.md).
+Choose a Japanese SRT and optional English reference, refresh the local model list, select the desired models and click **Run comparison**. Choose **Review pairs A/B only (Gemma)** for the two recommended combinations, **All review pairs A/B/C** to include Qwen3.5, or **Selected individual models** for single-model tests. The tab processes the entire SRT independently of the main queue. Pair A uses Qwen3 with Gemma, B uses Qwen4 with Gemma and C uses Qwen4 with Qwen3.5.
+
+Use **Fresh benchmark** to ignore previous timings and checkpoints. The three checkboxes control repeated name spellings, checks for untranslated text or placeholders, and memory monitoring. Open **Comparison.html** for a side-by-side review and **Performance.json** for timing and failures.
 
 ## Advanced
 

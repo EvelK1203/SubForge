@@ -4,7 +4,7 @@
 
 **Windows x64 · Version 1.8.22 · EvelK**
 
-[User guide](USER-GUIDE.md) · [Roadmap](ROADMAP.md) · [Project home](../README.md)
+[User guide](USER-GUIDE.md) · [Roadmap](ROADMAP.md) · [Project home](../README.md) · [PDF manual](../SubForge-1.8.22-Guide.pdf)
 
 **[Download the public Windows ZIP](https://github.com/EvelK1203/SubForge/archive/refs/heads/main.zip)**. No GitHub account or Git installation is required. The ZIP includes the application scripts. The preparation commands download dependencies and models separately.
 
@@ -25,7 +25,7 @@ The first launch of any supplied command sets up the shared Python environment i
 | Embed or burn an existing English SRT | Run **Start.cmd** to install the runtime | Use the manual buttons on Embedding or Hardcode. No Ollama or speech models needed |
 | Use Ultimate Accuracy with every optional check | Prepare both base models and Kotoba. Run **Prepare Ultimate.cmd**, `ollama pull gemma3:12b` and `ollama pull qwen4:35b-a3b` | Ultimate Accuracy |
 
-**Prepare Ultimate.cmd only installs the optional denoiser.** It does not install the rest of the Ultimate setup. Selecting Ultimate alone does not enable every extra check.
+**Prepare Ultimate.cmd** installs the optional denoiser. The Ultimate preset enables AI denoising. Install the other models separately using the steps below.
 
 ## 1. Check the PC
 
@@ -67,7 +67,11 @@ For English translation through **Start.cmd**, install [Ollama for Windows](http
 
 For an existing Japanese SRT, run `ollama pull qwen3:14b` in Command Prompt, then open **Start.cmd**. Choose your SRT, **External SRT** and **Full movie**. Skip the MP4 model setup below.
 
-For a first MP4 translation, double-click **Prepare Models.cmd**. Accept the Python installation if offered and needed. If WinGet is unavailable, install Python 3.11 x64 with the components above, then reopen the command. Wait for **Local models ready**. Use Balanced, or follow the [accuracy profile requirements](TEST-1.8.22.md).
+For a first MP4 translation, double-click **Prepare Models.cmd**. Accept the Python installation if offered and needed. If WinGet is unavailable, install Python 3.11 x64 with the components above, then reopen the command. Wait for **Local models ready**. Use Balanced for your first test.
+
+**Maximum Accuracy** adds a second recognizer and a reviewer. Run **Prepare Kotoba.cmd**, then enter `ollama pull gemma3:12b` in Command Prompt.
+
+**Ultimate Accuracy** needs the Maximum setup. Also run **Prepare Ultimate.cmd** and enter `ollama pull qwen4:35b-a3b`. Keep Qwen3 installed for fallback. Confirm the installed tags with `ollama list`.
 
 For Japanese-only or Classic use without Ollama, run **Start.cmd** once and close the graphical window after setup. In **Command Prompt** run the following command while online to fetch just Large-v3.
 
@@ -84,6 +88,7 @@ For Japanese-only or Classic use without Ollama, run **Start.cmd** once and clos
 | Prepare Kotoba.cmd | Calls `Start.cmd --kotoba`. Downloads `kotoba-tech/kotoba-whisper-v2.0-faster`. Required for fresh Maximum and Ultimate MP4 recognition, even with limited Kotoba coverage. Also available alone in single-model profiles. |
 | Prepare Ultimate.cmd | Calls `Start.cmd --ultimate`. Checks ONNX Runtime and prepares the checksum-verified GTCRN speech denoiser at `%LOCALAPPDATA%\EvelK\Models\gtcrn_simple.onnx`. This extra pass runs on CPU. |
 | Classic.cmd | Uses the shared runtime, opens the older direct Large-v3 workflow and skips Ollama. See the [Classic controls](USER-GUIDE.md#classic). |
+| Replay Speech.cmd | Reads a completed Speech JSONL and creates a new folder of Japanese captions and decisions. It does not rerun audio recognition. |
 
 **Dual review** requires two different local models. Maximum uses `qwen3:14b` and Ultimate uses `qwen4:35b-a3b`. Both select `gemma3:12b` for review. Install the reviewer separately in Command Prompt.
 

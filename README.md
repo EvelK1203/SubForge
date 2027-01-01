@@ -8,7 +8,7 @@
 
 Create English subtitles from Japanese dialogue on a Windows PC. Start with an MP4 or a Japanese SRT, then save an English SRT, add selectable tracks to a video copy, or burn captions into an MP4.
 
-**[Download SubForge for Windows x64](https://github.com/EvelK1203/SubForge/archive/091f23775acb65b87430898c166f17a1e304e55c.zip)** · [Installation guide](docs/INSTALL.md) · [User guide](docs/USER-GUIDE.md)
+**[Download SubForge for Windows x64](https://github.com/EvelK1203/SubForge/archive/refs/heads/main.zip)** · [Download the PDF guide](SubForge-1.8.22-Guide.pdf) · [Installation guide](docs/INSTALL.md) · [User guide](docs/USER-GUIDE.md)
 
 **[1.8.22 replay guide](docs/TEST-1.8.22.md)** · Replay completed speech reports locally, inspect new Japanese captions and translate the combined SRT. Ultimate checks repeated readings and speaker roles.
 
@@ -28,7 +28,7 @@ Version **1.8.22** by EvelK. The public ZIP includes the Windows launchers and d
 Use Windows x64 and Python 3.11 x64 with Tkinter. The launcher can offer to install Python through WinGet. Budget roughly 25 GB for the base setup, plus space for optional models and video copies. A compatible NVIDIA GPU speeds up recognition. CPU processing is available and can take longer.
 
 1. **Extract the ZIP.** In File Explorer, choose **Extract All**. Open the extracted folder containing `Start.cmd`. Keep the scripts and `vendor` folder together.
-2. **Prepare the models.** Install and start [Ollama for Windows](https://ollama.com/download/windows). Double-click **Prepare Models.cmd** and wait for **Local models ready**. Choose **Balanced** for a first run. For Maximum or Ultimate, see the [profile requirements](docs/TEST-1.8.22.md).
+2. **Prepare the models.** Install and start [Ollama for Windows](https://ollama.com/download/windows). Double-click **Prepare Models.cmd** and wait for **Local models ready**. Choose **Balanced** for a first run. For Maximum or Ultimate, see the [profile requirements](docs/INSTALL.md#3-install-the-runtime-and-translation-engine).
 3. **Test a conversation.** Open **Start.cmd**, choose an MP4 and select **External SRT**. Under **Show advanced settings → Preview & input**, choose the Japanese audio track and set a two-minute range containing speech.
 4. **Check and start.** Select **Check setup** to inspect the files, model availability and destination space. Return to settings, choose **Run locally** and confirm **Start with warnings** if the only warning is your intended preview. Leave the console open.
 5. **Review the result.** Load the preview SRT in your player and seek to the selected passage in the original movie. Select **Full movie** before running the complete translation.
