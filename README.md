@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/subforge.png" width="280" alt="サブフォージ — SubForge">
+  <img src="assets/subforge.png" width="450" alt="サブフォージ — SubForge">
 </p>
 
 # SubForge
