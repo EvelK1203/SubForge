@@ -10,22 +10,33 @@
 
 **First installation?** Choose your workflow below, then follow steps 1–4. For a quick test without a movie, use the [sample Japanese SRT](../TESTS.txt).
 
-For offline speech replay, follow the [1.8.22 replay guide](TEST-1.8.22.md). The main window displays **SubForge 1.8.22 | EvelK**. Existing users can extract into a fresh folder and run Start.cmd. Check that the models required by the selected profile are installed. Keep the existing EvelK folders.
+Upgrading? Complete the active queue, extract the ZIP into a fresh folder and open **Start.cmd**. Check the title bar for **SubForge 1.8.22**. Keep your existing EvelK folders.
 
-## Choose the work you want to do
+## Pick a workflow
 
-The first launch of any supplied command sets up the shared Python environment if needed. Download only the models your workflow uses. Use the same Windows account for preparation and processing.
+Use the same Windows account for installation and processing. The first launcher you open sets up the shared Python environment. Download only the models your workflow needs.
 
-| Goal | Prepare once while online | What to select |
+| Goal | Prepare once while online | Select in SubForge |
 |---|---|---|
-| Translate an MP4 with the factory settings | Start Ollama and run **Prepare Models.cmd** | Balanced |
-| Translate an MP4 with one speech model | Start Ollama and run **Prepare Models.cmd** | Balanced or Fast, Whisper Large-v3 |
-| Translate an existing Japanese SRT | Start Ollama, run `ollama pull qwen3:14b`, then **Start.cmd** to install dependencies | External SRT. No speech download needed |
-| Produce Japanese only, or run Classic without Ollama | Install the runtime and download Large-v3 using the commands below | Fast with Japanese transcript only, or **Classic.cmd** |
-| Embed or burn an existing English SRT | Run **Start.cmd** to install the runtime | Use the manual buttons on Embedding or Hardcode. No Ollama or speech models needed |
-| Use Ultimate Accuracy with every optional check | Prepare both base models and Kotoba. Run **Prepare Ultimate.cmd**, `ollama pull gemma3:12b` and `ollama pull qwen4:35b-a3b` | Ultimate Accuracy |
+| Translate a movie | Start Ollama and run **Prepare Models.cmd**. | Balanced (default) or Fast |
+| Translate a Japanese SRT | Start Ollama and install Qwen3. | External SRT |
+| Create Japanese subtitles | Install the runtime and Large-v3. | Fast with Japanese transcript only |
+| Use Classic | Install the runtime and Large-v3. | Open **Classic.cmd** |
+| Embed or burn an English SRT | Run **Start.cmd** to install the runtime. | Embedding or Hardcode |
+| Maximum Accuracy | Complete Balanced setup. Run **Prepare Kotoba.cmd** and install Gemma. | Maximum Accuracy |
+| Ultimate Accuracy | Complete Maximum setup. Run **Prepare Ultimate.cmd** and install Qwen4. | Ultimate Accuracy |
 
-**Prepare Ultimate.cmd** installs the optional denoiser. The Ultimate preset enables AI denoising. Install the other models separately using the steps below.
+### Install the models listed above
+
+Run the relevant commands in **Command Prompt** after installing Ollama. **Prepare Models.cmd** already installs Qwen3. Keep it for fallback when using Ultimate.
+
+```bat
+ollama pull qwen3:14b
+ollama pull gemma3:12b
+ollama pull qwen4:35b-a3b
+```
+
+**Prepare Ultimate.cmd** installs the denoiser. The other launchers and model downloads are still required for the full Ultimate preset.
 
 ## 1. Check the PC
 
@@ -73,10 +84,11 @@ For a first MP4 translation, double-click **Prepare Models.cmd**. Accept the Pyt
 
 **Ultimate Accuracy** needs the Maximum setup. Also run **Prepare Ultimate.cmd** and enter `ollama pull qwen4:35b-a3b`. Keep Qwen3 installed for fallback. Confirm the installed tags with `ollama list`.
 
-For Japanese-only or Classic use without Ollama, run **Start.cmd** once and close the graphical window after setup. In **Command Prompt** run the following command while online to fetch just Large-v3.
+For Japanese-only or Classic use without Ollama, run **Start.cmd** once and close the graphical window after setup. In **Command Prompt** run these two commands, one line at a time, while online to fetch just Large-v3.
 
 ```bat
-"%LOCALAPPDATA%\EvelK\Subtitles-v11\Scripts\python.exe" -c "from faster_whisper.utils import download_model; print(download_model('large-v3'))"
+set "SF_PY=%LOCALAPPDATA%\EvelK\Subtitles-v11\Scripts\python.exe"
+"%SF_PY%" -c "import faster_whisper.utils as fw; fw.download_model('large-v3')"
 ```
 
 ### What each launcher installs or runs
