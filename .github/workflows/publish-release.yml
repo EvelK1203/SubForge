@@ -11,6 +11,7 @@ on:
         description: 'Publish a preview without replacing Latest'
         type: boolean
         default: false
+
   push:
     branches: [main]
     paths: ['.github/workflows/publish-release.yml']
@@ -26,17 +27,16 @@ env:
 
 jobs:
   build:
-    # The initial installation alone publishes 1.8.22. Later runs require manual dispatch.
-    if: github.repository == 'EvelK1203/SubForge' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.before == '6817c21a522786c19670961a534928cd555fcf00')
+    if: github.repository == 'EvelK1203/SubForge' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.before == 'ed3d32716b26581a228763d4920dac4290e5a90b')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
       - name: Install test dependencies
@@ -44,7 +44,7 @@ jobs:
           python -m pip install --only-binary=:all: numpy==2.2.6 imageio-ffmpeg==0.6.0 av==14.2.0
       - name: Validate, package and test
         run: python tools/package_release.py "$VERSION"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: tested-release
           path: |
@@ -60,7 +60,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: tested-release
       - name: Publish verified files
@@ -77,6 +77,31 @@ jobs:
           if [[ "$PREVIEW" == true ]]; then
             tag="$tag-preview"
             flags=(--prerelease)
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            expected=d0c71daea3b3a913c640d60f7068e32b33c28e1e
+            actual=$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)
+            [[ "$actual" == "$expected" && "$tag" == v1.8.22 ]]
+            flags+=(--verify-tag)
+            if gh release view "$tag" --json url,isDraft,isPrerelease,assets --jq '{url,isDraft,isPrerelease,assets:[.assets[].name]}'; then
+              existing=$(gh release view "$tag" --json assets --jq '.assets[].name')
+              for file in *.zip *.pdf SHA256SUMS.txt; do
+                if grep -Fxq "$file" <<< "$existing"; then
+                  echo "Preserving existing $file"
+                  gh release download "$tag" --pattern "$file" --dir ../existing
+                  cmp "$file" "../existing/$file"
+                fi
+              done
+              for file in *.zip *.pdf SHA256SUMS.txt; do
+                if ! grep -Fxq "$file" <<< "$existing"; then
+                  gh release upload "$tag" "$file"
+                fi
+              done
+            else
+              gh release create "$tag" --title "SubForge 1.8.22" --notes-file ../release-notes.md --verify-tag --latest *.zip *.pdf SHA256SUMS.txt
+            fi
+            gh release view "$tag" --json url,isDraft,isPrerelease,assets --jq '{url,isDraft,isPrerelease,assets:[.assets[].name]}'
+            exit 0
           fi
           refs=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq '.[].ref')
           if grep -Fxq "refs/tags/$tag" <<< "$refs" || gh release view "$tag" >/dev/null 2>&1; then
