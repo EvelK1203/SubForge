@@ -2,9 +2,9 @@
   <img src="assets/subforge.png" width="280" alt="サブフォージ — SubForge">
 </p>
 
-# SubForge 1.9.0 beta 1
+# SubForge 1.9.0 beta 2
 
-**[Download the beta for Windows](https://github.com/EvelK1203/SubForge/archive/refs/heads/beta-1.9.0.zip)** · [Beta setup and feedback checklist](docs/BETA-1.9.0.md) · [Stable release](https://github.com/EvelK1203/SubForge/releases/latest)
+**[Download the beta for Windows](https://github.com/EvelK1203/SubForge/releases/download/v1.9.0-beta.2/SubForge-1.9.0-beta.2-Windows.zip)** · [Beta setup and feedback checklist](docs/BETA-1.9.0.md) · [Stable release](https://github.com/EvelK1203/SubForge/releases/latest)
 
 Extract into a new folder and run **Start.cmd**. Translation remains the default. The two optional video modes use a separately installed Kukkiri command-line tool. Test with short authorized non-nude MP4s. End-to-end testing on Windows with a physical GPU is pending.
 

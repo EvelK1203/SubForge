@@ -15,14 +15,24 @@ def controls(root):
 
 def exercise(root):
     box=next(c for c in controls(root) if isinstance(c,ttk.Combobox) and tuple(c.cget('values'))==v.MODES)
-    for m in (1,2,0):
+    selector=next(c for c in controls(root) if isinstance(c,ttk.Combobox) and tuple(c.cget('values'))==tuple(v.MODELS))
+    save=next(c for c in controls(root) if isinstance(c,ttk.Checkbutton) and str(c.cget('text')).startswith('Save Japanese SRT'))
+    assert not save.instate(['selected'])
+    for m in (2,1,0,2):
         box.current(m)
-        root.update_idletasks()
+        root.update()
+        assert bool(selector.winfo_ismapped()) == bool(m)
+        if m:
+            rows=box.master.master.pack_slaves()
+            assert rows[rows.index(box.master)+1] == selector.master
+            assert selector.current()==0
     root.destroy()
 
 with tempfile.TemporaryDirectory(prefix='SubForge test ') as temp:
     os.environ['LOCALAPPDATA']=temp
     d=Path(temp)
+    (d/'EvelK').mkdir()
+    (d/'EvelK'/'subtitles190beta.json').write_text('{"save_ja":true}')
     faults=[]
     with patch.object(tk.Tk,'mainloop',exercise),patch.object(tk.Tk,'report_callback_exception',lambda self,t,e,tb:faults.append(e)):
         local.main()

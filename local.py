@@ -1011,7 +1011,7 @@ def execute(paths,seconds,settings,track,export,log,engine,dialogue,second,names
 def main():
     import tkinter as tk
     from tkinter import ttk,filedialog,messagebox
-    root=tk.Tk();root.title('SubForge 1.9.0 beta 1  |  EvelK')
+    root=tk.Tk();root.title('SubForge 1.9.0 beta 2  |  EvelK')
     prefs=Path(os.environ['LOCALAPPDATA'])/'EvelK'/'subtitles190beta.json'
     prefs.parent.mkdir(parents=True,exist_ok=True)
     from branding import window_logo
@@ -1033,9 +1033,9 @@ def main():
     video_jobs=[]
     operation=tk.StringVar(value=vq.MODES[0])
     quality_mode=tk.StringVar(value=next(iter(vq.MODELS)))
-    actions=ttk.Frame(f);actions.pack(fill='x',pady=(8,0))
-    ttk.Label(actions,text='Processing mode').pack(side='left')
-    ttk.Combobox(actions,textvariable=operation,values=vq.MODES,state='readonly',width=23).pack(side='right')
+    mode_row=ttk.Frame(f);mode_row.pack(fill='x',pady=(8,0))
+    ttk.Label(mode_row,text='Processing mode').pack(side='left')
+    ttk.Combobox(mode_row,textvariable=operation,values=vq.MODES,state='readonly',width=23).pack(side='right')
     restore_row=ttk.Frame(f)
     ttk.Label(restore_row,text='Restoration').pack(side='left')
     ttk.Combobox(restore_row,textvariable=quality_mode,values=tuple(vq.MODELS),state='readonly',width=23).pack(side='right')
@@ -1378,7 +1378,7 @@ def main():
             base=presets.options(p)
             for key,v in fields.items():
                 item=values.get(key,defaults[key])
-                if key in presets.TEMPORARY:item=defaults[key]
+                if key=="save_ja" or key in presets.TEMPORARY:item=defaults[key]
                 if key in base and not values.get('custom'):item=base[key]
                 if key=='profile':item=p
                 v.set(item if type(item)==type(defaults[key]) else defaults[key])
@@ -1565,7 +1565,7 @@ def main():
         except Exception as exc:messagebox.showerror('Could not apply edits',str(exc))
     def refresh_mode(*_):
         if operation.get()!=vq.MODES[0]:
-            restore_row.pack(after=actions,fill='x',pady=(6,0))
+            restore_row.pack(after=mode_row,fill='x',pady=(6,0))
         else:restore_row.pack_forget()
         if operation.get()==vq.MODES[1]:
             outputrow.pack_forget()

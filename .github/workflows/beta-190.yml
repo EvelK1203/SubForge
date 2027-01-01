@@ -1,10 +1,10 @@
-name: SubForge 1.9.0 beta 1
+name: SubForge 1.9.0 beta 2
 on:
   push:
     branches: [beta-1.9.0]
 permissions: {}
 concurrency:
-  group: beta-190-1
+  group: beta-190-2
   cancel-in-progress: false
 jobs:
   windows:
@@ -42,7 +42,7 @@ jobs:
         run: |
           set -eu
           mkdir dist
-          name=SubForge-1.9.0-beta.1
+          name=SubForge-1.9.0-beta.2
           git archive --format=zip --prefix="$name/" -o "dist/$name-Windows.zip" HEAD -- . ':(exclude).github' ':(exclude)tools'
           unzip -q "dist/$name-Windows.zip" -d "$RUNNER_TEMP"
           (cd "$RUNNER_TEMP/$name" && python -m unittest discover -s tests)
@@ -64,19 +64,23 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: beta
-      - name: Publish beta 1 only if the tag is unused
+      - name: Publish beta 2 only if the tag is unused
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           sha256sum --check SHA256SUMS.txt
-          tag=v1.9.0-beta.1
+          tag=v1.9.0-beta.2
           refs=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq '.[].ref')
           if grep -Fxq "refs/tags/$tag" <<< "$refs" || gh release view "$tag" >/dev/null 2>&1; then
             echo "Existing beta preserved"
             exit 0
           fi
           sed 's|](INSTALL.md)|](https://github.com/EvelK1203/SubForge/blob/beta-1.9.0/docs/INSTALL.md)|g;s|](USER-GUIDE.md)|](https://github.com/EvelK1203/SubForge/blob/beta-1.9.0/docs/USER-GUIDE.md)|g' BETA-1.9.0.md > notes.md
-          gh release create "$tag" --target "$GITHUB_SHA" --prerelease --latest=false --title "SubForge 1.9.0 beta 1" --notes-file notes.md *.zip BETA-1.9.0.md SHA256SUMS.txt
+          gh release create "$tag" --target "$GITHUB_SHA" --prerelease --latest=false --title "SubForge 1.9.0 beta 2" --notes-file notes.md *.zip BETA-1.9.0.md SHA256SUMS.txt
           gh release view "$tag" --json url,isPrerelease,assets --jq '{url,isPrerelease,assets:[.assets[].name]}'
+          mkdir verify
+          gh release download "$tag" --dir verify
+          (cd verify && sha256sum --check ../SHA256SUMS.txt)
+          gh release edit v1.9.0-beta.1 --title "SubForge 1.9.0 beta 1 (superseded by beta 2)" --prerelease --latest=false

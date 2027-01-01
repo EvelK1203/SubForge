@@ -1,4 +1,6 @@
-# SubForge 1.9.0 beta 1 · Windows x64
+# SubForge 1.9.0 beta 2 · Windows x64
+
+**Full replacement for beta 1.** The Restoration selector now appears below Processing mode in both video modes. Save Japanese SRT starts unchecked on each launch, including when loading older preferences. Transcript caching is independent.
 
 This preview adds an optional local video queue. The stable download remains [1.8.22](https://github.com/EvelK1203/SubForge/releases/tag/v1.8.22). Use a separate folder. The existing PDF describes the stable translation controls. This page covers the beta.
 
@@ -25,7 +27,7 @@ This preview adds an optional local video queue. The stable download remains [1.
 - **Open local reports** opens the current run under %LOCALAPPDATA%\\EvelK\\VideoQueue190. Each numbered folder has job.json and stage logs. summary.json records the batch outcome. resources.json shows the current session. Failed jobs retain working files for recovery. Delete the dated folder when you no longer need to resume. Keep at least two movie copies worth of local space plus model, encoding and temporary storage. Also allow space at the destination.
 - **Skipped** means Kukkiri declined the clip or reported zero restored frames. A completed translation is retained. **Done** checks readable video, duration and audio stream count, plus subtitle presence for embedding. This cannot guarantee picture quality, playback compatibility or lip sync.
 
-## Feedback for beta 1
+## Feedback for beta 2
 
 Try a single short clip, then a two-file queue. Compare both quality settings on the same source. Check subtitles at the start and end, try Stop after current movie, then resume. Report the mode, model, GPU, time, any confusing controls and whether the result played correctly. Remove filenames, paths and dialogue before sharing errors. Do not post private videos or raw logs in public issues.
 
