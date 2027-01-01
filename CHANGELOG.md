@@ -2,6 +2,8 @@
 
 ## 1.8.22 · Windows x64 · December 31, 2026
 
+[Download 1.8.22](https://github.com/EvelK1203/SubForge/archive/091f23775acb65b87430898c166f17a1e304e55c.zip) · [Browse files](https://github.com/EvelK1203/SubForge/tree/091f23775acb65b87430898c166f17a1e304e55c) · [Compare with previous public version](https://github.com/EvelK1203/SubForge/compare/b6f0e19fa8493fe69ed32050bdbd9bbba9ffed67...091f23775acb65b87430898c166f17a1e304e55c)
+
 This public version incorporates the 1.8.10 through 1.8.21 test builds. Upgrade by extracting the complete archive to a fresh folder. Existing model downloads can be reused. Finish active queues with their original version first.
 
 ### Changes

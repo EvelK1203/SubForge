@@ -288,5 +288,15 @@
     "commit": "5b041054b7f9810aec226e84d331add00d8df819",
     "archive_files": 109,
     "github_files": 109
+  },
+  {
+    "tag": "v1.8.22",
+    "date": "2026-12-31T22:51:30-05:00",
+    "summary": "Weighted dialogue recovery, offline speech replay and contextual translation.",
+    "archive": "SubForge-1.8.22-Windows.zip",
+    "sha256": "968f1b572b60a1217272cb5cb4582ab530ddfc747286c9b3c1c4386ecc34793b",
+    "commit": "091f23775acb65b87430898c166f17a1e304e55c",
+    "archive_files": 160,
+    "github_files": 160
   }
 ]
